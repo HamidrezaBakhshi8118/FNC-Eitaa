@@ -1,11 +1,12 @@
 # Fnc-Eitaa
 
-## HTTP async و تاریخچهٔ زمانی
+## Async HTTP and date-based history
 
-شبکهٔ حساب و مسیر ایتایار/صفحات عمومی با `httpx.AsyncClient` اجرا می‌شود؛
-وابستگی‌های `requests` و `beautifulsoup4` حذف شده‌اند. فقط برای سازگاریِ مسیر
-قدیمی صفحات عمومی، HTML با `lxml` پردازش می‌شود. حساب شخصی برای ممبر و تاریخچه
-مستقیماً از RPC استفاده می‌کند و HTML نمی‌خواند. منطق ممبرها تغییری نکرده است.
+Account networking and the Eitaayar/public-page paths use `httpx.AsyncClient`;
+the `requests` and `beautifulsoup4` dependencies have been removed. HTML is parsed
+with `lxml` only for compatibility with the legacy public-page path. Personal
+accounts use RPC directly for membership and history without reading HTML.
+Membership logic is unchanged.
 
 ```python
 import time
@@ -19,23 +20,26 @@ async with AccountClient("account.eitaa") as client:
     members = await client.get_member_count(chat_id="@eitaa")
 ```
 
-فقط `chat_id` اجباری است؛ `limit` پیش‌فرض ۱۰۰ و `offset_date` اختیاری است.
-بدون زمان، جدیدترین پیام‌ها برمی‌گردند. با زمان، پیام‌های همان لحظه یا قبل از آن
-با صفحه‌بندی ID و مقایسهٔ محلی انتخاب می‌شوند؛ سقف `limit` روی نتیجه اعمال می‌شود،
-نه تعداد پیام‌های پیمایش‌شده. در انتهای تاریخچه ممکن است نتیجه کمتر از `limit` باشد.
-`offset_date` از Unix ثانیه، Unix میلی‌ثانیه با مقدار `>= 10**11` و `datetime`
-پشتیبانی می‌کند. datetime بدون timezone به معنی UTC است.
-`history` نام جایگزین `load_history` است و خروجی هر دو `list[AccountMessage]` است.
-`get_history`، `iter_history` و `get_history_page` قبلی هم حفظ شده‌اند.
+Only `chat_id` is required; `limit` defaults to 100 and `offset_date` is optional.
+Without a date, the latest messages are returned. With a date, messages at or
+before that time are selected using ID pagination and local comparisons.
+`limit` applies to the returned results, not the number of messages scanned.
+At the end of the history, fewer than `limit` messages may be returned.
+`offset_date` accepts Unix seconds, Unix milliseconds with a value of
+`>= 10**11`, and `datetime`. A datetime without a timezone is interpreted as UTC.
+`history` is an alias for `load_history`; both return `list[AccountMessage]`.
+The existing `get_history`, `iter_history`, and `get_history_page` methods are
+also preserved.
 
-لغو درخواست اکانت، ارسالِ درحال‌اجرا را بازپخش نمی‌کند؛ جایگاه آن تا پایان درخواست
-async محدود به deadline اشغال می‌ماند. مشخصات payload، کنترل اندازه و عدم دنبال‌کردن
-redirect در مسیر حساب حفظ شده‌اند. پس از کار از context manager استفاده کنید.
+Cancelling an account request does not replay an in-flight send; its slot remains
+occupied until the async request finishes within its deadline. Payload format,
+size checks, and disabled redirects are preserved for account requests.
+Use a context manager to clean up after use.
 
-## API سادهٔ async — نسخهٔ 0.2.1
+## Simple async API — version 0.2.1
 
-در متدهای عمومی مقصد با نام `chat_id` مشخص می‌شود. برای ارسال رسانه فقط
-`chat_id`، مسیر فایل و `caption` اجباری هستند؛ برای بدون کپشن، `caption=""` بدهید:
+Public methods identify the destination with `chat_id`. Sending media requires
+only `chat_id`, the file path, and `caption`; use `caption=""` for no caption:
 
 ```python
 import asyncio
@@ -45,35 +49,38 @@ from fnceitaa import AccountClient
 async def main():
     async with AccountClient("account.eitaa") as client:
         await client.send_video(
-            chat_id="self", video=Path("clip.mp4"), caption="ویدیوی من"
+            chat_id="self", video=Path("clip.mp4"), caption="My video"
         )
-        await client.send_photo(chat_id="self", photo="photo.jpg", caption="عکس")
+        await client.send_photo(chat_id="self", photo="photo.jpg", caption="Photo")
         await client.send_voice(chat_id="self", voice="voice.ogg", caption="")
-        await client.send_file(chat_id="self", file="report.pdf", caption="گزارش")
-        await client.send_message(chat_id="self", text="سلام", reply_to_msg_id=123)
+        await client.send_file(chat_id="self", file="report.pdf", caption="Report")
+        await client.send_message(chat_id="self", text="Hello", reply_to_msg_id=123)
 
 asyncio.run(main())
 ```
 
-`duration`، `width` و `height` ویدیو و `duration` ویس دیگر اجباری نیستند.
-مشخصات تعیین‌نشده از فایل واقعی با PyAV خوانده می‌شوند؛ نصب عادی کتابخانه PyAV
-را هم نصب می‌کند. عملیات بررسی فایل خارج از حلقهٔ async اجرا می‌شود. فایل نامعتبر
-قبل از آپلود رد می‌شود و تبدیل فرمت انجام نمی‌شود. ویس باید Ogg/Opus باشد.
+Video `duration`, `width`, and `height`, and voice `duration` are no longer
+required. Unspecified metadata is read from the actual file using PyAV, which is
+installed with the library. File inspection runs outside the async event loop.
+Invalid files are rejected before upload; no format conversion is performed.
+Voice messages must use Ogg/Opus.
 
-**مهاجرت از 0.1:** پارامترهای `peer=` و `to_peer=` به `chat_id=` و
-`from_peer=` در فوروارد/کپی به `from_chat_id=` تغییر کرده‌اند؛ نام متد
-`resolve_peer` و مدل‌های Peer تغییری نکرده است. در ارسال عکس از `photo=`،
-ویدیو از `video=`، ویس از `voice=` و سند از `file=` استفاده کنید. کپشن ارسال
-مستقیم رسانه اکنون باید صریحاً داده شود؛ آرگومان‌های positional مقصد و فایل همچنان
-همان ترتیب را دارند و کپشن آرگومان سوم است. گزینه‌های ریپلای، silent، random_id،
-progress و بازنویسی مشخصات رسانه اختیاری هستند. API سطح پروتکل و دادهٔ صف تغییر
-نکرده است. استفادهٔ دوباره از `UploadedFile` ویدیو/ویس به مشخصات صریح نیاز دارد،
-چون آن شیء فقط header فایل را نگه می‌دارد؛ برای بررسی خودکار مسیر اصلی را بدهید.
+**Migrating from 0.1:** The `peer=` and `to_peer=` parameters have changed to
+`chat_id=`, and `from_peer=` in forwarding/copying has changed to `from_chat_id=`.
+The `resolve_peer` method name and Peer models are unchanged. Use `photo=` for
+photos, `video=` for videos, `voice=` for voice messages, and `file=` for documents.
+A caption must now be supplied explicitly when sending media directly. Positional
+destination and file arguments retain their order, with the caption as the third
+argument. Reply, silent, random_id, progress, and metadata overrides are optional.
+The protocol-level API and queue data have not changed. Reusing an `UploadedFile`
+for video/voice requires explicit metadata because that object retains only the
+file header; pass the original path for automatic inspection.
 
-نام پکیج و import همچنان `fnceitaa` است؛ نام پوشهٔ checkout آن را تغییر نمی‌دهد.
-`Client` مخصوص ایتایار/صفحات عمومی است؛ متدهای مدیای حساب بالا متعلق به `AccountClient` هستند.
+The package and import name remains `fnceitaa`; renaming the checkout directory
+does not change it. `Client` is for Eitaayar/public pages; the account media
+methods above belong to `AccountClient`.
 
-### کپشن آلبوم
+### Album captions
 
 ```python
 from fnceitaa import MediaItem, MediaKind
@@ -84,92 +91,100 @@ await client.send_album(
         MediaItem("photo.jpg"),
         MediaItem("clip.mp4", kind=MediaKind.VIDEO),
     ],
-    caption="کپشن آلبوم من",
+    caption="My album caption",
 )
 ```
 
-`caption` اختیاری است و روی عضو اول آلبوم قرار می‌گیرد؛ کپشن سایر اعضا حفظ می‌شود.
-اگر عضو اول خودش کپشن داشته باشد، مقدار صریح `caption` جای آن را می‌گیرد. مقدار
-`None` یا حذف آرگومان، کپشن‌های جداگانه را حفظ می‌کند؛ `caption=""` کپشن عضو اول
-را خالی می‌کند. اشیای `MediaItem` ورودی تغییر نمی‌کنند. همین پارامتر در
-`client.media().send_album` و `client.queue(...).enqueue_album` نیز پشتیبانی می‌شود.
+`caption` is optional and applies to the first album item; other items retain
+their captions. If the first item already has a caption, an explicit `caption`
+replaces it. Passing `None` or omitting the argument preserves individual
+captions; `caption=""` clears the first item's caption. Input `MediaItem`
+objects are not modified. The same parameter is supported by
+`client.media().send_album` and `client.queue(...).enqueue_album`.
 
-بررسی تحویل ۲۱ اکتبر ۲۰۲۶: ۸۴ بررسی کانال موفق، صفر خطای ثبت‌شده،
-۳ مورد خارج از محدوده و ۳۶ تست آفلاین موفق.
-[گزارش تحویل، راه‌اندازی و محدودهٔ تأیید](docs/DELIVERY_CHECK.md) را ببینید.
+Delivery check on October 21, 2026: 84 successful channel checks, zero recorded
+failures, 3 out-of-scope cases, and 36 passing offline tests.
+See the [delivery report, setup, and validation scope](docs/DELIVERY_CHECK.md).
 
-## نصب مستقیم از گیت‌هاب
+## Install directly from GitHub
 
-با Python 3.10 یا جدیدتر و Git نصب‌شده، در محیط مجازی خود اجرا کنید:
+With Python 3.10 or later and Git installed, run this in your virtual environment:
 
 ```sh
 python -m pip install "git+https://github.com/HamidrezaBakhshi8118/FNC-Eitaa.git"
 ```
 
-برای توسعه و تست تغییرات محلی، در ریشهٔ مخزن اجرا کنید:
+For development and testing local changes, run from the repository root:
 
 ```sh
 python -m pip install -e .
 python -m examples.account_login --live
 ```
 
-نمونه‌های `examples` فقط از مخزن قابل اجرا هستند و همراه بسته نصب نمی‌شوند.
-نصب مستقیم از گیت‌هاب، آخرین کد منتشرشده در مخزن را دریافت می‌کند؛ تغییرات محلی
-تا پیش از push در این نصب قرار نمی‌گیرند.
+The `examples` modules run only from the repository and are not installed with
+the package. Installing directly from GitHub retrieves the latest code published
+in the repository; local changes are not included until they have been pushed.
 
-## سایت مستندات فارسی و انگلیسی
+## Persian and English documentation site
 
-راهنمای نصب، ورود و سشن، پیام‌ها، مدیا، رویدادها، صف SQLite و مرجع API در
-[سایت مستندات](docs/index.html) آماده است. برای پیش‌نمایش، فقط پوشهٔ docs را سرو کنید:
+Installation, login and sessions, messages, media, updates, the SQLite queue, and
+the API reference are available on the [documentation site](docs/index.html).
+To preview it, serve only the docs directory:
 
 ```sh
 python -m http.server 8765 --bind 127.0.0.1 --directory docs
 ```
 
-سپس `http://127.0.0.1:8765` را باز کنید. سایت جست‌وجو، تغییر زبان، پوستهٔ روشن/تیره
-و کپی کد دارد. مرجع متدها و مدل‌ها از کد پروژه تولید می‌شود:
+Then open `http://127.0.0.1:8765`. The site includes search, language switching,
+light/dark themes, and code copying. Method and model references are generated
+from the project code:
 
 ```sh
 python tools/build_docs.py
 python tools/build_docs.py --check
 ```
 
-برای انتشار با GitHub Pages، پوشهٔ `/docs` را به‌عنوان منبع انتخاب کنید.
-جزئیات نگهداری و انتشار در [راهنمای سایت](docs/SITE.md) آمده است.
+To publish with GitHub Pages, select `/docs` as the source directory.
+Maintenance and publishing details are in the [site guide](docs/SITE.md).
 
-مسیر پیشنهادی مطالعه: [نصب و شروع سریع](docs/index.html#fa/installation) ←
-[ورود و سشن](docs/index.html#fa/sessions) ← [مقصدها و گفتگوها](docs/index.html#fa/peers) ←
-[پیام‌ها](docs/index.html#fa/messages). برای انتخاب تست بعدی،
-[وضعیت تأییدها و محدودیت‌ها](docs/index.html#fa/validation) و
-[عیب‌یابی](docs/index.html#fa/errors) را ببینید.
+Suggested reading order: [installation and quickstart](docs/index.html#fa/installation) →
+[login and sessions](docs/index.html#fa/sessions) → [destinations and dialogs](docs/index.html#fa/peers) →
+[messages](docs/index.html#fa/messages). To choose the next test, see
+[validation status and limitations](docs/index.html#fa/validation) and
+[troubleshooting](docs/index.html#fa/errors).
 
-کتابخانهٔ async پایتون برای ارسال با توکن **ایتایار** و خواندن صفحات عمومی ایتا.
-کلاینت اکانت شخصی `AccountClient` هم اضافه شده است؛ ورود واقعی با OTP و
-اتصال مجدد بدون OTP توسط کاربر تأیید شده‌اند. رمز دوم و خطاهای سشن تست محلی
-دارند و پذیرش زندهٔ جداگانه می‌خواهند.
+An async Python library for sending with an **Eitaayar** token and reading
+public Eitaa pages. A personal-account client, `AccountClient`, has also been
+added; real OTP login and reconnection without OTP have been confirmed by the
+user. Two-step verification and session errors have local tests and require
+separate live acceptance checks.
 
-شناخت پروتکل، هستهٔ ارتباط، ورود و سشن پیاده شده‌اند.
-راهنمای اجرا در [گام ۳](docs/ACCOUNT_STEP_3.md) و جزئیات سازگاری پاسخ ورود در
-[LOGIN_DECODING.md](docs/LOGIN_DECODING.md) است.
-برای بررسی ورود روی حساب خودتان، شماره و کد را فقط در ترمینال وارد کنید:
+Protocol discovery, core transport, login, and sessions are implemented.
+Run instructions are in [Step 3](docs/ACCOUNT_STEP_3.md), and login-response
+compatibility details are in [LOGIN_DECODING.md](docs/LOGIN_DECODING.md).
+To test login with your own account, enter your phone number and code only in
+the terminal:
 
 ```sh
 python -m examples.account_login --live
 ```
 
-پس از ورود موفق، همین دستور را دوباره اجرا کنید تا reconnect بدون OTP بررسی شود.
-فایل `account.eitaa` محرمانه است. بدون `--live` نمونه فقط توضیح آفلاین می‌دهد.
+After a successful login, run the same command again to check reconnection
+without OTP. The `account.eitaa` file is confidential. Without `--live`, the
+example only displays offline instructions.
 
-شمارهٔ موبایل ایران را راحت با `09…` (۱۱ رقم، مثل `09120000000`) وارد کنید؛
-برنامه آن را خودکار به `+98…` تبدیل می‌کند. ارقام فارسی و عربی هم پذیرفته می‌شوند.
-فرمت‌های `+98912…` و `0098912…` همچنان قابل استفاده‌اند. این رفتار هم در ورود
-تعاملی و هم در `request_code()` یکسان است؛ شمارهٔ نمونه را با شمارهٔ خودتان جایگزین کنید.
+You can enter an Iranian mobile number as `09…` (11 digits, such as
+`09120000000`); the program automatically converts it to `+98…`. Persian and
+Arabic digits are also accepted. The `+98912…` and `0098912…` formats remain
+supported. This behavior is the same for interactive login and `request_code()`;
+replace the example number with your own.
 
-### ورود هنگام شروع برنامه
+### Login when starting the program
 
-`async with AccountClient(...)` ابتدا سشن را بررسی می‌کند. اگر سشن نباشد یا سرور
-آن را صریحاً باطل اعلام کند، شماره و کد و رمز دوم احتمالی را در ترمینال می‌گیرد،
-سشن را ذخیره می‌کند و سپس عملیات داخل بلوک اجرا می‌شود:
+`async with AccountClient(...)` first checks the session. If no session exists
+or the server explicitly invalidates it, the client prompts for the phone
+number, code, and any two-step verification password in the terminal, saves
+the session, and then runs the code inside the block:
 
 ```python
 import asyncio
@@ -177,185 +192,209 @@ from fnceitaa import AccountClient
 
 async def main():
     async with AccountClient("account.eitaa") as client:
-        sent = await client.send_message("self", "تست ارسال پیام")
+        sent = await client.send_message("self", "Test message")
         print(sent.id)
 
 asyncio.run(main())
 ```
 
-سشن معتبر prompt ندارد. `await client.start()` هم همین مسیر را بدون context manager
-ارائه می‌کند؛ در پایان `await client.disconnect()` را صدا بزنید. برای ورود برنامه‌ای
-یا سرویس بدون ترمینال، `auto_login=False` بدهید و از `request_code`، `sign_in` و
-`sign_in_password` استفاده کنید. `connect()` همچنان API سطح پایین و بدون prompt است.
-شماره هنگام تایپ نمایش داده می‌شود و پس از ورود شمارهٔ معتبر، کد بدون تأیید yes/no
-درخواست می‌شود. کد ورود و رمز دوم همچنان مخفی هستند و در فایل ذخیره نمی‌شوند.
-در صورت `FLOOD_WAIT` هنگام ورود تعاملی، زمان انتظار نمایش داده می‌شود و برنامه
-بدون traceback با وضعیت خروج ۱ خاتمه می‌یابد؛ پس از این زمان دوباره اجرا کنید.
-در ورود برنامه‌ای با `auto_login=False`، خطا همچنان به فراخواننده برگردانده می‌شود.
-خطای شبکه یا نتیجهٔ نامعلومِ ارسال، ورود دوباره و تکرار پیام را آغاز نمی‌کند.
+A valid session causes no prompts. `await client.start()` provides the same
+behavior without a context manager; call `await client.disconnect()` when done.
+For programmatic login or a service without a terminal, pass `auto_login=False`
+and use `request_code`, `sign_in`, and `sign_in_password`. `connect()` remains a
+low-level API without prompts. The phone number is visible while typing; after
+a valid number is entered, a code is requested without a yes/no confirmation.
+The login code and two-step verification password remain hidden and are not
+saved to a file.
+If `FLOOD_WAIT` occurs during interactive login, the wait time is displayed and
+the program exits with status 1 without a traceback; run it again after that
+time. With programmatic login using `auto_login=False`, the error is still
+returned to the caller. A network error or an unknown send result does not
+trigger another login or resend the message.
 
-### سشن بدون رمز دستی
+### Sessions without a separate password
 
-فایل پیش‌فرض `account.eitaa` است. در ویندوز، محتوای آن با DPAPI حساب ویندوز
-محافظت می‌شود؛ برنامه هیچ رمز جداگانه‌ای برای سشن نمی‌پرسد. استفاده همان است:
+The default file is `account.eitaa`. On Windows, its contents are protected by
+the Windows account's DPAPI; the program does not ask for a separate session
+password. Usage remains the same:
 
 ```python
 async with AccountClient("account.eitaa") as client:
     me = await client.get_me()
 ```
 
-شماره و کد ورود، و رمز دوم ایتا در صورت فعال‌بودن، همچنان برای ورود تازه لازم‌اند.
-فایل با بازکردن در ویرایشگر، JSON یا توکن قابل‌خواندن نشان نمی‌دهد. برنامه‌های دارای
-دسترسی به همان حساب ویندوز می‌توانند از حفاظت سیستم‌عامل استفاده کنند؛ این روش
-تضمین غیرقابل‌بازیابی‌بودن برای صاحب همان حساب نیست. کپی فایل به دستگاه یا حساب
-سیستم‌عامل دیگر معمولاً قابل استفاده نیست و به ورود مجدد نیاز دارد.
+A phone number, login code, and Eitaa two-step verification password, if enabled,
+are still required for a new login. Opening the file in an editor does not
+reveal readable JSON or a token. Programs running under the same Windows account
+can use the operating system's protection; this does not guarantee that the
+owner of that account cannot recover the contents. Copying the file to another
+device or operating-system account usually makes it unusable and requires a
+new login.
 
-در macOS/Linux، کلید تصادفی در Keychain یا Secret Service/KWallet سیستم‌عامل
-نگه‌داری می‌شود و فایل با AES-GCM رمزنگاری می‌شود. مخزن سیستم‌عامل باید در دسترس
-و باز باشد؛ برنامه رمز سشن نمی‌گیرد و در نبود مخزن امن، فایل ساده ذخیره نمی‌کند.
+On macOS/Linux, a random key is stored in the operating system's Keychain or
+Secret Service/KWallet, and the file is encrypted with AES-GCM. The system key
+store must be available and unlocked; the program does not request a session
+password or save a plaintext file when a secure store is unavailable.
 
-برای تبدیل سشن JSON قدیمی، بدون رمز و بدون درخواست کد ورود اجرا کنید:
+To convert an old JSON session without a password or login-code request, run:
 
 ```sh
 python -m fnceitaa.session_migrate account.session
 ```
 
-فایل قدیمی حفظ می‌شود؛ پس از تأیید اتصال با فایل جدید، نسخهٔ بدون حفاظت را خودتان
-حذف کنید. مسیر قدیمی `AccountClient("account.session")` اکنون به `account.eitaa`
-اشاره می‌کند؛ اگر فقط فایل قدیمی موجود باشد، برنامه پیام انتقال می‌دهد.
-صف SQLite و checkpointها جدا هستند و منتقل یا رمزنگاری نمی‌شوند؛ برای ادامهٔ
-وضعیت قبلی، مسیرشان را صریحاً به `client.queue(path)` و `client.updates(path)` بدهید.
+The old file is preserved; after confirming a connection with the new file,
+delete the unprotected copy yourself. The old path
+`AccountClient("account.session")` now points to `account.eitaa`; if only the
+old file exists, the program displays migration instructions.
+SQLite queues and checkpoints are separate and are not migrated or encrypted.
+To continue using their previous state, pass their paths explicitly to
+`client.queue(path)` and `client.updates(path)`.
 
-## هویت مقصدها و گفتگوهای اکانت — گام ۴
+## Account destinations and dialogs — Step 4
 
-نتیجهٔ آزمون‌های انجام‌شده روی کانال در [گزارش تحویل](docs/DELIVERY_CHECK.md)
-ثبت شده است. فایل‌های تست و ابزارهای موقت توسعه از نسخهٔ تحویلی حذف شده‌اند.
+Channel test results are recorded in the [delivery report](docs/DELIVERY_CHECK.md).
+Test files and temporary development tools were removed from the delivered
+version.
 
-با همان سشن ذخیره‌شده:
+Using the same saved session:
 
 ```sh
 python -m examples.account_dialogs --live
 python -m examples.account_dialogs --live --peer "@eitaa"
 ```
 
-`resolve_peer` نام کاربری را به هویت واقعی مقصد تبدیل می‌کند؛ `get_dialogs`،
-`iter_dialogs` و `get_dialogs_page` فهرست گفتگوها را با صفحه‌بندی می‌خوانند.
-مدل `AccountPeer` نوع، شناسه و access hash مربوط به همان اکانت را نگه می‌دارد.
-دریافت گفتگوها و resolve نام کاربری روی سشن واقعی در ۱۷ اکتبر ۲۰۲۶ بررسی شدند.
-صفحه‌بندی چندصفحه‌ای هنوز پذیرش زنده می‌خواهد. نمونه کد، قواعد کش و محدودیت‌ها
-در [راهنمای گام ۴](docs/ACCOUNT_STEP_4.md) هستند.
+`resolve_peer` resolves a username to the destination's actual identity;
+`get_dialogs`, `iter_dialogs`, and `get_dialogs_page` read dialogs with pagination.
+`AccountPeer` stores the type, ID, and access hash for that account.
+Reading dialogs and resolving usernames were checked with a real session on
+October 17, 2026. Multi-page pagination still requires live acceptance testing.
+Examples, cache rules, and limitations are in the [Step 4 guide](docs/ACCOUNT_STEP_4.md).
 
-## پیام‌های اکانت — گام ۵
+## Account messages — Step 5
 
-`AccountClient` اکنون `send_message` با ریپلای، `get_message`، `get_history`،
-`iter_history` و `get_history_page` دارد. خواندن پیام و دو صفحهٔ تاریخچهٔ
-کانال عمومی روی سشن واقعی بررسی شد؛ ارسال متن به خود، خواندن همان پیام، ریپلای
-و خواندن تاریخچهٔ خود نیز با اجرای نمونه توسط کاربر تأیید شدند.
+`AccountClient` now provides `send_message` with replies, `get_message`,
+`get_history`, `iter_history`, and `get_history_page`. Reading messages and two
+pages of public-channel history were checked with a real session. Sending text
+to self, reading that message, replying, and reading self-chat history were
+also confirmed by the user running the example.
 
 ```sh
 python -m examples.account_messages history --live --peer "@eitaa" --limit 5
 python -m examples.account_messages send --live --peer self
 ```
 
-دستور دوم پیش از ارسال، متن و مقصد را نشان می‌دهد و تأیید `yes` می‌خواهد.
-ارسال با نتیجهٔ نامعلوم خودکار تکرار نمی‌شود. راهنمای تست ریپلای و مدیریت
-random ID در [گام ۵](docs/ACCOUNT_STEP_5.md) است.
+The second command displays the text and destination before sending and asks
+for `yes` confirmation. A send with an unknown result is not retried
+automatically. Reply testing and random ID management are covered in
+[Step 5](docs/ACCOUNT_STEP_5.md).
 
-## رویدادهای اکانت — گام ۶
+## Account updates — Step 6
 
-`AccountUpdates` رویدادهای پیام جدید، ویرایش و حذف را با polling دریافت می‌کند و
-نقطهٔ ادامه را جدا از سشن ذخیره می‌کند:
+`AccountUpdates` receives new-message, edit, and deletion events through polling
+and saves its checkpoint separately from the session:
 
 ```sh
 python -m examples.account_updates --live --show-text
 ```
 
-پس از `Updates ready`، در برنامهٔ ایتا یک پیام آزمایشی برای خودتان بفرستید.
-خروجی `new` باید ظاهر شود؛ بعد ویرایش و حذف همان پیام را جداگانه تست کنید.
-شروع تازه از وضعیت جاری است؛ اجرای دوباره از checkpoint ادامه می‌دهد.
-تحویل حداقل یک بار است؛ شکاف غیرقابل بازیابی با خطا مشخص می‌شود.
-اتصال فقط‌خواندنی و ذخیرهٔ وضعیت بررسی شده‌اند؛ دریافت زندهٔ سه رویداد برای پیام‌های
-ذخیره‌شده و بازیابی پیام زمان خاموشی با `--replay-pts 1` را کاربر تأیید کرده است.
-ادامهٔ معمول پس از توقف، بدون این گزینه، هنوز تأیید نشده است.
-API، افزودن کانال، تست ادامه پس از قطع اتصال و محدودیت‌ها در [گام ۶](docs/ACCOUNT_STEP_6.md) هستند.
+After `Updates ready`, send yourself a test message in the Eitaa app. A `new`
+event should appear; then test editing and deleting the same message separately.
+A fresh start uses the current state; subsequent runs resume from the checkpoint.
+Delivery is at least once; an unrecoverable gap is reported as an error.
+Read-only connection and state saving have been checked. The user confirmed live
+delivery of all three event types for saved messages and recovery of messages
+received while offline using `--replay-pts 1`. Normal resumption after stopping,
+without this option, has not yet been confirmed.
+The API, adding channels, resumption after disconnection, and limitations are
+covered in [Step 6](docs/ACCOUNT_STEP_6.md).
 
-## عملیات پیام — گام ۷
+## Message operations — Step 7
 
-`AccountClient` متدهای `edit_message`، `delete_messages`، `forward_message`،
-`forward_messages` و `copy_message` دارد. نمونهٔ خط فرمان پیش از هر عملیات، مقصد و
-شناسه‌ها را نشان می‌دهد و تأیید `yes` می‌گیرد. بدون `--live` فقط توضیح آفلاین می‌دهد:
+`AccountClient` provides `edit_message`, `delete_messages`, `forward_message`,
+`forward_messages`, and `copy_message`. Before each operation, the command-line
+example displays the destination and IDs and asks for `yes` confirmation.
+Without `--live`, it only displays offline instructions:
 
 ```sh
 python -m examples.account_actions edit
 ```
 
-کاربر ویرایش، فوروارد، کپی و حذف محلی را همراه خواندن دوبارهٔ پیام در چت خود تأیید کرده است.
-نمایش کپی بدون نویسنده و مقصدهای دیگر هنوز پذیرش جدا می‌خواهند.
-درخواست نوشتن خودکار تکرار نمی‌شود و نتیجهٔ نامعلوم همراه شناسه‌های پیگیری برمی‌گردد.
-قواعد حذف اشتراکی، کپی بدون نویسنده و دستورهای تست در [گام ۷](docs/ACCOUNT_STEP_7.md) هستند.
+The user confirmed editing, forwarding, copying, and local deletion, along with
+reading messages again in their self-chat. Displaying copies without an author
+and using other destinations still require separate acceptance checks.
+Write requests are not retried automatically; unknown results include tracking
+IDs. Rules for shared deletion, copies without an author, and test commands
+are in [Step 7](docs/ACCOUNT_STEP_7.md).
 
-## مدیای اکانت — گام ۸
+## Account media — Step 8
 
-`AccountClient` متدهای `upload_file`، `send_file`، `send_photo`، `send_video`،
-`send_voice`، `send_album` و `download_media` دارد. آپلود تکه‌ای است؛ دانلود پس از
-تکمیل در مسیر انتخابی ذخیره می‌شود و SHA256 می‌دهد. اطلاعات مدیا و `grouped_id`
-نیز در پیام‌ها قابل خواندن‌اند. کاربر ارسال و دانلود سند/عکس/ویس/ویدیو و آلبوم دو
-عکس را در چت خود تأیید کرده است. اجرای تازهٔ کانال، آلبوم عکس، عکس و فیلم و دو سند
-و دانلود اعضای آن‌ها را نیز تأیید کرد؛ فایل‌های بزرگ‌تر از ۲ MiB و مقصدهای دیگر باقی‌اند.
+`AccountClient` provides `upload_file`, `send_file`, `send_photo`, `send_video`,
+`send_voice`, `send_album`, and `download_media`. Uploads are chunked; completed
+downloads are saved to the selected path and return a SHA256 hash. Media metadata
+and `grouped_id` are also available on messages. The user confirmed sending and
+downloading documents/photos/voice/videos and a two-photo album in their self-chat.
+A fresh channel run also confirmed photo albums, photo/video albums, two-document
+albums, and downloads of their items. Files larger than 2 MiB and other
+destinations remain to be tested.
 
-اولین تست با سشن موجود و فایل کوچک داخل پروژه:
+For an initial test with an existing session and the small file in the project:
 
 ```sh
 python -m examples.account_media send --live --peer self --file examples/media_sample.txt
 ```
 
-دستور پیش از آپلود، فایل و مقصد را نشان می‌دهد و `yes` می‌خواهد. بدون `--live`
-درخواستی ارسال نمی‌شود. فرمت ویس، مشخصات ویدیو، آلبوم، دانلود و محدودیت‌های ادامهٔ
-انتقال در [راهنمای گام ۸](docs/ACCOUNT_STEP_8.md) آمده‌اند. این API مربوط به اکانت
-دارای سشن است؛ نمونهٔ `Client` با توکن Eitaayar در بخش بعد API جداگانه‌ای دارد.
+Before uploading, the command displays the file and destination and asks for
+`yes`. Without `--live`, no request is sent. Voice format, video metadata,
+albums, downloads, and transfer-resumption limitations are covered in the
+[Step 8 guide](docs/ACCOUNT_STEP_8.md). This API uses an account session; the
+`Client` example with an Eitaayar token below uses a separate API.
 
-## اطلاعات کامل و اعضا — گام ۹
+## Full information and members — Step 9
 
-`AccountClient` اکنون `get_full_user`، `get_full_group`، `get_full_channel` و
-`get_chat_info` برای اطلاعات کامل مقصد دارد. تعداد اعضا با `get_member_count`،
-فهرست صفحه‌بندی‌شده با `get_members_page`/`iter_members` و نقش یک شخص با
-`get_member` قابل خواندن است، در حد دسترسی همان حساب.
+`AccountClient` now provides `get_full_user`, `get_full_group`,
+`get_full_channel`, and `get_chat_info` for full destination information.
+Use `get_member_count` for member counts, `get_members_page`/`iter_members` for
+paginated member lists, and `get_member` for a person's role, subject to the
+account's permissions.
 
 ```sh
 python -m examples.account_profiles info --live --peer self
 ```
 
-خواندن واقعی پروفایل خود و اطلاعات کانال عمومی ایتا موفق بوده است؛ اعضا و گروه‌های
-دیگر هنوز پذیرش زنده می‌خواهند. شمارندهٔ ناموجود `None` است. جزئیات API، فیلترها و
-محدودیت دسترسی در [راهنمای گام ۹](docs/ACCOUNT_STEP_9.md) آمده است.
+Live retrieval of the user's own profile and the public Eitaa channel's
+information succeeded. Other members and groups still require live acceptance
+testing. An unavailable count is `None`. API details, filters, and access
+restrictions are in the [Step 9 guide](docs/ACCOUNT_STEP_9.md).
 
-## صف پایدار SQLite — گام ۱۰
+## Persistent SQLite queue — Step 10
 
-`AccountClient.queue()` رویدادها و checkpoint را با هم در inbox ذخیره می‌کند و
-درخواست‌های متن، ویرایش، حذف، فوروارد، کپی و مدیا را در outbox نگه می‌دارد.
-ثبت در صف با ارسال فرق دارد؛ پس از اجرای مجدد برنامه، وضعیت و شناسه‌های عملیات
-باقی می‌مانند. نتیجهٔ نامشخص خودکار دوباره ارسال نمی‌شود.
+`AccountClient.queue()` stores events and checkpoints together in the inbox and
+keeps text, edit, delete, forward, copy, and media requests in the outbox.
+Enqueuing is different from sending; operation states and IDs survive program
+restarts. An unknown result is not resent automatically.
 
 ```sh
 python -m examples.account_queue enqueue --live --peer self --key phase10-test-1
 ```
 
-این دستور متن را فقط در صف ذخیره می‌کند. تست محلی و قطع فرایند انجام شده است؛
-پذیرش زندهٔ صف باقی است. API، وضعیت‌ها، محدودیت‌ها و تست مرحله‌ای در
-[راهنمای گام ۱۰](docs/ACCOUNT_STEP_10.md) آمده‌اند. پایگاه شامل محتوای پیام‌هاست و
-رمزگذاری نشده؛ توکن/رمز/OTP در آن نگهداری نمی‌شود.
+This command only stores text in the queue. Local tests and process-interruption
+tests have been performed; live queue acceptance testing remains outstanding.
+The API, states, limitations, and staged testing are covered in the
+[Step 10 guide](docs/ACCOUNT_STEP_10.md). The database contains message content
+and is not encrypted; tokens, passwords, and OTPs are not stored in it.
 
-## نصب
+## Installation
 
-Python 3.10 یا بالاتر:
+Python 3.10 or later:
 
 ```sh
 python -m pip install -e .
 ```
 
-## ارسال متن و فایل
+## Sending text and files
 
-توکن را در متغیر محیطی `EITAAYAR_TOKEN` قرار دهید. ارسال نیازمند دسترسی توکن به مقصد است.
+Set the `EITAAYAR_TOKEN` environment variable. Sending requires the token to
+have access to the destination.
 
 ```python
 import asyncio
@@ -364,17 +403,18 @@ from fnceitaa import Client
 
 async def main():
     async with Client(token=os.environ["EITAAYAR_TOKEN"]) as client:
-        message = await client.send_message("@yourchannel", "سلام")
+        message = await client.send_message("@yourchannel", "Hello")
         print(message.id)
-        await client.send_file("@yourchannel", "photo.jpg", caption="توضیح عکس")
+        await client.send_file("@yourchannel", "photo.jpg", caption="Photo caption")
 
 asyncio.run(main())
 ```
 
-`send_file` فایل محلی را به اندپوینت عمومی ارسال فایل می‌فرستد؛ نوع خروجی فعلاً
-`DOCUMENT` است و ارسال تخصصی ویس یا آلبوم را پیاده نمی‌کند.
+`send_file` sends a local file to the public file-upload endpoint; its output
+type is currently `DOCUMENT`. It does not implement specialized voice or album
+sending.
 
-## خواندن اطلاعات عمومی
+## Reading public information
 
 ```python
 async with Client() as client:
@@ -384,10 +424,11 @@ async with Client() as client:
         print(message.text)
 ```
 
-`get_info` نام سازگار برای `get_chat_info` است. این دو متد و `get_message`
-نام کاربری عمومی می‌خواهند؛ شناسهٔ عددی چت خصوصی قابل خواندن نیست.
+`get_info` is a compatibility alias for `get_chat_info`. These two methods and
+`get_message` require a public username; private chats cannot be read using
+numeric IDs.
 
-## دریافت پیام‌های عمومی
+## Receiving public messages
 
 ```python
 from fnceitaa import Client, Router
@@ -402,39 +443,46 @@ async def on_message(message):
 await client.run_polling(["eitaa"], interval=3)
 ```
 
-نمونه‌های دارای `await` باید داخل تابع async اجرا شوند. Polling از آخرین پیام در
-اولین بررسی شروع می‌شود و پیام‌های جدید حاضر در صفحه را به ترتیب شناسه تحویل می‌دهد.
-پیام‌هایی که پیش از بررسی بعدی از پنجرهٔ صفحه خارج شوند ممکن است از دست بروند.
-این روش رویداد ویرایش/حذف یا تاریخچهٔ اکانت خصوصی ارائه نمی‌کند.
+Examples containing `await` must run inside an async function. Polling starts
+from the latest message on its first check and delivers new messages present
+on the page in ID order. Messages that leave the page's window before the next
+check may be missed. This approach does not provide edit/delete events or
+private-account history.
 
-خطای یک handler مانع اجرای بقیه نمی‌شود، اما پس از اجرای آن‌ها گزارش می‌شود.
-در polling، پیام شکست‌خورده دوباره تلاش می‌شود؛ handlerها باید تکرار را تحمل کنند.
-برای توقف از `client.stop_polling()` یا لغو task استفاده کنید.
+An error in one handler does not prevent the others from running, but it is
+reported after they finish. During polling, failed messages are retried;
+handlers must tolerate duplicates. To stop, use `client.stop_polling()` or
+cancel the task.
 
-## خطاها و محدودیت‌ها
+## Errors and limitations
 
-- ارسال بدون توکن/اتصال، پاسخ ناموفق و شناسهٔ نامعتبر: `APIRequestError`.
-- حذف پیام: `UnsupportedOperationError` تا پیاده‌سازی transport اکانت.
-- `session_name` فعلاً برچسب است و فایل سشن تولید نمی‌کند.
-- transport این نسخه مستقل است و به SDK ایتای دیگری وابسته نیست. درخواست‌های HTTP
-  timeout اتصال/خواندن دارند. لغو task الزاماً thread درخواست را متوقف نمی‌کند.
-  تغییر قالب HTML عمومی ممکن است به اصلاح parser نیاز داشته باشد.
-- ارسال واقعی و سازگاری پاسخ سرور هنوز با توکن واقعی آزمایش نشده است.
-- خواندن اطلاعات کانال عمومی، فهرست آخرین پیام‌ها و دریافت یک پیام با شناسه،
-  در ۱۴ اکتبر ۲۰۲۶ روی کانال عمومی `eitaa` با موفقیت بررسی شد.
+- Sending without a token/connection, unsuccessful responses, and invalid IDs:
+  `APIRequestError`.
+- Message deletion: `UnsupportedOperationError` until account transport is implemented.
+- `session_name` is currently a label and does not create a session file.
+- This version's transport is independent and does not depend on another Eitaa
+  SDK. HTTP requests have connection/read timeouts. Cancelling a task does not
+  necessarily stop the request thread. Changes to public HTML may require
+  parser updates.
+- Live sending and server-response compatibility have not yet been tested with
+  a real token.
+- Reading public-channel information, listing the latest messages, and fetching
+  a message by ID were successfully checked on the public `eitaa` channel on
+  October 14, 2026.
 
-## نمونه‌ها و مسیر توسعه
+## Examples and development
 
-راهنمای لایهٔ مقدماتی توکن و صفحات عمومی: [docs/STEP_1.md](docs/STEP_1.md).
+The introductory token and public-page guide is [docs/STEP_1.md](docs/STEP_1.md).
 
 ```sh
 python -m examples.step1 --help
 python -m examples.step1 info eitaa
 ```
 
-فایل‌های تست و ابزارهای پذیرش زندهٔ مرحلهٔ توسعه از نسخهٔ آمادهٔ انتشار حذف شده‌اند؛
-برای مراجعه به آن‌ها از تاریخچهٔ Git استفاده کنید. توضیح پوشش تست‌ها در یادداشت‌های
-مرحله‌ای، سابقهٔ توسعه است و به معنی وجود پوشهٔ `tests` در نسخهٔ فعلی نیست.
+Test files and live acceptance tools from the development phase were removed
+from the release-ready version; consult Git history to find them. Test coverage
+described in the step notes records development history and does not imply that
+the current version contains a `tests` directory.
 
-نقشهٔ راه کلاینت اکانت: [docs/ROADMAP.md](docs/ROADMAP.md).
-یافته‌های اولیهٔ پروتکل وب: [docs/PROTOCOL.md](docs/PROTOCOL.md).
+Account-client roadmap: [docs/ROADMAP.md](docs/ROADMAP.md).
+Initial web-protocol findings: [docs/PROTOCOL.md](docs/PROTOCOL.md).
