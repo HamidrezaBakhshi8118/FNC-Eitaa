@@ -343,7 +343,7 @@ def test_eitaayar_client_and_message_reply_accept_chat_id(files):
     async def scenario():
         client=Client()
         calls=[]
-        def send(**kwargs):
+        async def send(**kwargs):
             calls.append(kwargs)
             return dict(ok=True,result=dict(message_id=5+len(calls)))
         client._engine=SimpleNamespace(send_message=send,send_file=send)
@@ -353,6 +353,28 @@ def test_eitaayar_client_and_message_reply_accept_chat_id(files):
         assert reply.reply_to_msg_id==first.id and document.text=='document'
         assert calls[1]['chat_id']==77 and calls[1]['reply_to_message_id']==first.id
     asyncio.run(scenario())
+
+
+def test_load_history_uses_existing_rpc_and_peer_validation_with_date(account):
+    client, rpc = account
+    target = 1700000000
+
+    async def history_rpc(method, params=None):
+        assert method == 'messages.getHistory'
+        rpc.calls.append((method, params))
+        assert params['peer'] == {'_': 'inputPeerSelf'}
+        assert params['offset_date'] == 0 and params['hash'] == 0
+        values = [(10, target + 2), (9, target + 1)] if params['offset_id'] == 0 else \
+            [(8, target), (7, target - 1), (6, target - 2)]
+        return SimpleNamespace(result=dict(
+            _='messages.messagesSlice', count=5, users=[], chats=[], messages=[
+                dict(_='message', id=mid, peer_id=dict(_='peerUser', user_id=77),
+                     date=stamp, message='test') for mid, stamp in values]))
+
+    rpc.invoke = history_rpc
+    result = asyncio.run(client.load_history(chat_id='self', offset_date=target * 1000, limit=3))
+    assert [message.id for message in result] == [8, 7, 6]
+    assert [params['offset_id'] for name, params in rpc.calls] == [0, 9]
 
 
 def test_cancellation_during_inspection_closes_file_after_probe_and_never_uploads(account,files,monkeypatch):

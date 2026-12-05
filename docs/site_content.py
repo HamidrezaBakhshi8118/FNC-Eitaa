@@ -236,7 +236,11 @@ else:
         paragraph('`None` یعنی پیام در این گفتگو در دسترس نیست. خواندن تاریخچه یا پیام، آن را به‌عنوان خوانده‌شده علامت نمی‌زند.',
                   '`None` means the message is unavailable in this conversation. Reading a message or history does not mark it as read.'),
         heading('history', 'تاریخچه از جدید به قدیم', 'History, newest first'),
-        code('History helpers', '''messages = await client.get_history("self", limit=20)
+        code('History helpers', '''import time
+messages = await client.load_history(chat_id="self", limit=20)
+yesterday = await client.load_history(
+    chat_id="@eitaa", limit=3, offset_date=int(time.time()) - 86400
+)
 
 async for message in client.iter_history("self", limit=200, page_size=50):
     print(message.id, message.text)
@@ -685,6 +689,7 @@ SUMMARIES = {
     'get_history_page': bi('یک HistoryPage با offset بعدی.', 'Read one HistoryPage with the next offset.'),
     'iter_history': bi('async iterator پیام‌ها از جدید به قدیم.', 'Async iterator of messages, newest first.'),
     'get_history': bi('مجموعهٔ محدود AccountMessage از جدید به قدیم.', 'Read a bounded collection of AccountMessage, newest first.'),
+    'load_history': bi('تاریخچهٔ async با limit و offset_date اختیاری؛ تاریخ با صفحه‌بندی شناسه و مقایسهٔ محلی اعمال می‌شود. Unix ثانیه/میلی‌ثانیه و datetime پذیرفته می‌شوند.', 'Async history with optional limit and offset_date; date filtering uses ID pagination and local comparison. Accepts Unix seconds, milliseconds (>=10**11), or datetime.'),
     'send_message': bi('ارسال مستقیم متن؛ در اکانت خروجی AccountMessage.', 'Send text directly; AccountClient returns AccountMessage.'),
     'edit_message': bi('ویرایش متن؛ خروجی AccountMessage.', 'Edit text; returns AccountMessage.'),
     'delete_messages': bi('حذف با scope صریح؛ در اکانت خروجی DeletedMessages.', 'Delete with explicit scope; AccountClient returns DeletedMessages.'),

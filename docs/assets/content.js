@@ -770,7 +770,7 @@ window.FNC_DOCS = {
           "type": "code",
           "label": "History helpers",
           "language": "python",
-          "value": "messages = await client.get_history(\"self\", limit=20)\n\nasync for message in client.iter_history(\"self\", limit=200, page_size=50):\n    print(message.id, message.text)\n\npage = await client.get_history_page(\"@eitaa\", limit=10)\nif page.next_offset_id is not None:\n    older = await client.get_history_page(\n        \"@eitaa\", limit=10, offset_id=page.next_offset_id\n    )"
+          "value": "import time\nmessages = await client.load_history(chat_id=\"self\", limit=20)\nyesterday = await client.load_history(\n    chat_id=\"@eitaa\", limit=3, offset_date=int(time.time()) - 86400\n)\n\nasync for message in client.iter_history(\"self\", limit=200, page_size=50):\n    print(message.id, message.text)\n\npage = await client.get_history_page(\"@eitaa\", limit=10)\nif page.next_offset_id is not None:\n    older = await client.get_history_page(\n        \"@eitaa\", limit=10, offset_id=page.next_offset_id\n    )"
         },
         {
           "type": "note",
@@ -2166,7 +2166,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 88
+      "line": 89
     },
     {
       "owner": "AccountClient",
@@ -2176,7 +2176,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Create an account event consumer with a separate persistent cursor.",
       "source": "fnceitaa/account_client.py",
-      "line": 114
+      "line": 115
     },
     {
       "owner": "AccountClient",
@@ -2186,7 +2186,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Create a media helper; optional upload/download endpoint overrides.",
       "source": "fnceitaa/account_client.py",
-      "line": 119
+      "line": 120
     },
     {
       "owner": "AccountClient",
@@ -2196,7 +2196,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Read full account profiles and permitted membership information.",
       "source": "fnceitaa/account_client.py",
-      "line": 124
+      "line": 125
     },
     {
       "owner": "AccountClient",
@@ -2206,7 +2206,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Open an account-bound durable inbox/outbox; close it before the client.",
       "source": "fnceitaa/account_client.py",
-      "line": 129
+      "line": 130
     },
     {
       "owner": "AccountClient",
@@ -2216,7 +2216,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 134
+      "line": 135
     },
     {
       "owner": "AccountClient",
@@ -2226,7 +2226,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 137
+      "line": 138
     },
     {
       "owner": "AccountClient",
@@ -2236,7 +2236,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 140
+      "line": 141
     },
     {
       "owner": "AccountClient",
@@ -2246,7 +2246,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 143
+      "line": 144
     },
     {
       "owner": "AccountClient",
@@ -2256,7 +2256,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 146
+      "line": 147
     },
     {
       "owner": "AccountClient",
@@ -2266,7 +2266,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 149
+      "line": 150
     },
     {
       "owner": "AccountClient",
@@ -2276,7 +2276,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 152
+      "line": 153
     },
     {
       "owner": "AccountClient",
@@ -2286,7 +2286,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 155
+      "line": 156
     },
     {
       "owner": "AccountClient",
@@ -2296,7 +2296,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 158
+      "line": 159
     },
     {
       "owner": "AccountClient",
@@ -2306,7 +2306,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Send a document by default; accepts a local path, bytes or UploadedFile.",
       "source": "fnceitaa/account_client.py",
-      "line": 161
+      "line": 162
     },
     {
       "owner": "AccountClient",
@@ -2316,7 +2316,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Send a local JPEG/PNG with a caption; use '' for no caption.",
       "source": "fnceitaa/account_client.py",
-      "line": 169
+      "line": 170
     },
     {
       "owner": "AccountClient",
@@ -2326,7 +2326,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Send a local video; missing duration and dimensions are read from it.",
       "source": "fnceitaa/account_client.py",
-      "line": 175
+      "line": 176
     },
     {
       "owner": "AccountClient",
@@ -2336,7 +2336,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Send local Ogg/Opus voice; missing duration is read from the file.",
       "source": "fnceitaa/account_client.py",
-      "line": 183
+      "line": 184
     },
     {
       "owner": "AccountClient",
@@ -2346,7 +2346,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Send an album; caption overrides the first item's caption when supplied.",
       "source": "fnceitaa/account_client.py",
-      "line": 191
+      "line": 192
     },
     {
       "owner": "AccountClient",
@@ -2356,7 +2356,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 196
+      "line": 197
     },
     {
       "owner": "AccountClient",
@@ -2366,7 +2366,7 @@ window.FNC_DOCS = {
       "property": true,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 203
+      "line": 204
     },
     {
       "owner": "AccountClient",
@@ -2376,7 +2376,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Load/check a session without terminal prompts or OTP requests.",
       "source": "fnceitaa/account_client.py",
-      "line": 232
+      "line": 233
     },
     {
       "owner": "AccountClient",
@@ -2386,7 +2386,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Connect, then log in interactively if needed and auto_login=True.\n\nExplicitly rejected saved sessions may be replaced after a successful\nlogin to the same account. Transport, decoding and local-file errors\npropagate without prompting or replaying an operation.",
       "source": "fnceitaa/account_client.py",
-      "line": 264
+      "line": 265
     },
     {
       "owner": "AccountClient",
@@ -2396,7 +2396,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Forget credentials in this object; keep the saved session and remote login.",
       "source": "fnceitaa/account_client.py",
-      "line": 295
+      "line": 296
     },
     {
       "owner": "AccountClient",
@@ -2406,7 +2406,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Send one OTP request. This has a live external effect; never auto-retried.",
       "source": "fnceitaa/account_client.py",
-      "line": 321
+      "line": 322
     },
     {
       "owner": "AccountClient",
@@ -2416,7 +2416,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Explicit resend only; server cooldown/flood errors are propagated.",
       "source": "fnceitaa/account_client.py",
-      "line": 362
+      "line": 363
     },
     {
       "owner": "AccountClient",
@@ -2426,7 +2426,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 374
+      "line": 375
     },
     {
       "owner": "AccountClient",
@@ -2436,7 +2436,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 396
+      "line": 397
     },
     {
       "owner": "AccountClient",
@@ -2446,7 +2446,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 513
+      "line": 514
     },
     {
       "owner": "AccountClient",
@@ -2456,7 +2456,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Resolve self, username, cached ID, or typed user:/chat:/channel:ID.\n\nBare IDs are never guessed as a particular peer type. Access hashes\nbelong to this account; use AccountPeer values with their owning account.",
       "source": "fnceitaa/account_client.py",
-      "line": 562
+      "line": 563
     },
     {
       "owner": "AccountClient",
@@ -2466,7 +2466,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Read one page. folder_id: None=all, 0=main, 1=archive.",
       "source": "fnceitaa/account_client.py",
-      "line": 612
+      "line": 613
     },
     {
       "owner": "AccountClient",
@@ -2476,7 +2476,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Yield unique dialogs; read another page only when the consumer asks.",
       "source": "fnceitaa/account_client.py",
-      "line": 678
+      "line": 679
     },
     {
       "owner": "AccountClient",
@@ -2486,7 +2486,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Return up to limit dialogs; use iter_dialogs for lazy iteration.",
       "source": "fnceitaa/account_client.py",
-      "line": 706
+      "line": 707
     },
     {
       "owner": "AccountClient",
@@ -2496,7 +2496,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Read one message. Empty/deleted or another peer's message returns None.",
       "source": "fnceitaa/account_client.py",
-      "line": 722
+      "line": 723
     },
     {
       "owner": "AccountClient",
@@ -2506,7 +2506,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Read newest first, strictly before offset_id (zero starts at newest).",
       "source": "fnceitaa/account_client.py",
-      "line": 752
+      "line": 753
     },
     {
       "owner": "AccountClient",
@@ -2516,7 +2516,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Yield newest first; fetch pages lazily and never mark messages read.",
       "source": "fnceitaa/account_client.py",
-      "line": 787
+      "line": 788
     },
     {
       "owner": "AccountClient",
@@ -2526,7 +2526,17 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 816
+      "line": 817
+    },
+    {
+      "owner": "AccountClient",
+      "name": "load_history",
+      "signature": "AccountClient.load_history(chat_id: str | int | AccountPeer, limit: int=100, *, offset_date: HistoryDate | None=None, offset_id: int=0, page_size: int=100) -> list[AccountMessage]",
+      "asynchronous": true,
+      "property": false,
+      "doc": "Return newest-first messages; only chat_id is required.\n\nWithout offset_date, read the latest messages. Otherwise select messages\nat or before that time, using ID pagination and local date comparison.\nDates accept datetime, Unix seconds, or milliseconds (>= 10**11).\nNaive datetime means UTC. limit bounds results, not messages scanned;\nfewer results mean the available history ended. No messages are marked read.",
+      "source": "fnceitaa/account_client.py",
+      "line": 821
     },
     {
       "owner": "AccountClient",
@@ -2536,7 +2546,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Replace text/caption and clear styled entities; no automatic retry.\n\nMedia attachments are not replaced. Permissions/edit deadlines remain\nserver enforced. MESSAGE_NOT_MODIFIED is an explicit RPC error.",
       "source": "fnceitaa/account_client.py",
-      "line": 865
+      "line": 901
     },
     {
       "owner": "AccountClient",
@@ -2546,7 +2556,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Delete 1..100 verified messages in one RPC, without automatic splitting.\n\nrevoke=False requests local deletion in user/basic-group chats. Channel\ndeletion is shared and requires explicit revoke=True. AffectedMessages\nacknowledges the RPC; it does not enumerate which messages disappeared.",
       "source": "fnceitaa/account_client.py",
-      "line": 885
+      "line": 921
     },
     {
       "owner": "AccountClient",
@@ -2556,7 +2566,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Forward 1..100 source messages; receipts preserve input order.\n\nSupply random_ids if recovery across a crash matters. No write retries,\nautomatic splitting, or server deduplication lifetime is promised.",
       "source": "fnceitaa/account_client.py",
-      "line": 933
+      "line": 969
     },
     {
       "owner": "AccountClient",
@@ -2566,7 +2576,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/account_client.py",
-      "line": 944
+      "line": 980
     },
     {
       "owner": "AccountClient",
@@ -2576,7 +2586,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Server-side forward with drop_author=True; never download/reupload.\n\nServer restrictions still apply. Album grouping and media transfer are\nseparate features. A receipt may omit the full destination message.",
       "source": "fnceitaa/account_client.py",
-      "line": 951
+      "line": 987
     },
     {
       "owner": "AccountClient",
@@ -2586,7 +2596,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Send one plain-text message, once. No splitting or automatic resend.\n\nSupply/store random_id before calling if you need recovery across a\nprocess crash. Server-side deduplication lifetime is not guaranteed.",
       "source": "fnceitaa/account_client.py",
-      "line": 963
+      "line": 999
     },
     {
       "owner": "AccountMedia",
@@ -3156,7 +3166,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 27
+      "line": 28
     },
     {
       "owner": "Client",
@@ -3166,7 +3176,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 31
+      "line": 33
     },
     {
       "owner": "Client",
@@ -3176,7 +3186,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 41
+      "line": 49
     },
     {
       "owner": "Client",
@@ -3186,7 +3196,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 114
+      "line": 129
     },
     {
       "owner": "Client",
@@ -3196,7 +3206,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 121
+      "line": 136
     },
     {
       "owner": "Client",
@@ -3206,7 +3216,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 124
+      "line": 139
     },
     {
       "owner": "Client",
@@ -3216,7 +3226,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 135
+      "line": 150
     },
     {
       "owner": "Client",
@@ -3226,7 +3236,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 146
+      "line": 161
     },
     {
       "owner": "Client",
@@ -3236,7 +3246,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "",
       "source": "fnceitaa/client.py",
-      "line": 162
+      "line": 177
     },
     {
       "owner": "Client",
@@ -3246,7 +3256,7 @@ window.FNC_DOCS = {
       "property": false,
       "doc": "Emit unseen messages on public pages, oldest first, starting after the initial snapshot.\n\nFailed handlers retain the checkpoint; handlers must tolerate retries.\nThis is not private history and cannot report edit/delete events.",
       "source": "fnceitaa/client.py",
-      "line": 165
+      "line": 180
     }
   ],
   "models": [
@@ -4041,6 +4051,10 @@ window.FNC_DOCS = {
     "get_history": {
       "fa": "مجموعهٔ محدود AccountMessage از جدید به قدیم.",
       "en": "Read a bounded collection of AccountMessage, newest first."
+    },
+    "load_history": {
+      "fa": "تاریخچهٔ async با limit و offset_date اختیاری؛ تاریخ با صفحه‌بندی شناسه و مقایسهٔ محلی اعمال می‌شود. Unix ثانیه/میلی‌ثانیه و datetime پذیرفته می‌شوند.",
+      "en": "Async history with optional limit and offset_date; date filtering uses ID pagination and local comparison. Accepts Unix seconds, milliseconds (>=10**11), or datetime."
     },
     "send_message": {
       "fa": "ارسال مستقیم متن؛ در اکانت خروجی AccountMessage.",

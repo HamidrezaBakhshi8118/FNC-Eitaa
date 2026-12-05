@@ -25,6 +25,7 @@ from .errors import (AccountRPCError, AccountStateError, AuthenticationError,
                      UnsupportedOperationError)
 from .password import legacy_password_hash, srp_password_proof
 from .protocol import TLCodecError
+from .history import HistoryDate, history_timestamp
 from .session import AccountSession, SessionStore
 
 # Public application identity from the pinned main-domain web bundle, not a
@@ -816,6 +817,41 @@ class AccountClient:
     async def get_history(self, chat_id: str | int | AccountPeer, limit: int = 100,
                           *, offset_id: int = 0) -> list[AccountMessage]:
         return [message async for message in self.iter_history(chat_id, limit=limit, offset_id=offset_id)]
+
+    async def load_history(self, chat_id: str | int | AccountPeer, limit: int = 100,
+                           *, offset_date: HistoryDate | None = None,
+                           offset_id: int = 0, page_size: int = 100) -> list[AccountMessage]:
+        """Return newest-first messages; only chat_id is required.
+
+        Without offset_date, read the latest messages. Otherwise select messages
+        at or before that time, using ID pagination and local date comparison.
+        Dates accept datetime, Unix seconds, or milliseconds (>= 10**11).
+        Naive datetime means UTC. limit bounds results, not messages scanned;
+        fewer results mean the available history ended. No messages are marked read.
+        """
+        target = history_timestamp(offset_date)
+        if type(limit) is not int or limit < 0:
+            raise ValueError('History limit must be a nonnegative integer')
+        if type(page_size) is not int or not 1 <= page_size <= 100:
+            raise ValueError('History page_size must be between 1 and 100')
+        if type(offset_id) is not int or not 0 <= offset_id < 2**31:
+            raise ValueError('Invalid history offset_id')
+        if limit == 0:
+            return []
+        messages: list[AccountMessage] = []
+        async for message in self.iter_history(chat_id, limit=None, page_size=page_size,
+                                                offset_id=offset_id):
+            if target is not None:
+                if message.date is None:
+                    raise TLCodecError('History message has no date for time filtering')
+                if message.date > target:
+                    continue
+            messages.append(message)
+            if len(messages) == limit:
+                break
+        return messages
+
+    history = load_history
 
     async def _verified_operation_messages(self, peer, identifiers):
         """Read before writing; common message IDs are not scoped by peer on wire.

@@ -1,5 +1,37 @@
 # Fnc-Eitaa
 
+## HTTP async و تاریخچهٔ زمانی
+
+شبکهٔ حساب و مسیر ایتایار/صفحات عمومی با `httpx.AsyncClient` اجرا می‌شود؛
+وابستگی‌های `requests` و `beautifulsoup4` حذف شده‌اند. فقط برای سازگاریِ مسیر
+قدیمی صفحات عمومی، HTML با `lxml` پردازش می‌شود. حساب شخصی برای ممبر و تاریخچه
+مستقیماً از RPC استفاده می‌کند و HTML نمی‌خواند. منطق ممبرها تغییری نکرده است.
+
+```python
+import time
+from fnceitaa import AccountClient, AccountMessage
+
+async with AccountClient("account.eitaa") as client:
+    latest: list[AccountMessage] = await client.load_history(chat_id="@eitaa", limit=100)
+    yesterday: list[AccountMessage] = await client.load_history(
+        chat_id="@eitaa", limit=3, offset_date=int(time.time()) - 86400,
+    )
+    members = await client.get_member_count(chat_id="@eitaa")
+```
+
+فقط `chat_id` اجباری است؛ `limit` پیش‌فرض ۱۰۰ و `offset_date` اختیاری است.
+بدون زمان، جدیدترین پیام‌ها برمی‌گردند. با زمان، پیام‌های همان لحظه یا قبل از آن
+با صفحه‌بندی ID و مقایسهٔ محلی انتخاب می‌شوند؛ سقف `limit` روی نتیجه اعمال می‌شود،
+نه تعداد پیام‌های پیمایش‌شده. در انتهای تاریخچه ممکن است نتیجه کمتر از `limit` باشد.
+`offset_date` از Unix ثانیه، Unix میلی‌ثانیه با مقدار `>= 10**11` و `datetime`
+پشتیبانی می‌کند. datetime بدون timezone به معنی UTC است.
+`history` نام جایگزین `load_history` است و خروجی هر دو `list[AccountMessage]` است.
+`get_history`، `iter_history` و `get_history_page` قبلی هم حفظ شده‌اند.
+
+لغو درخواست اکانت، ارسالِ درحال‌اجرا را بازپخش نمی‌کند؛ جایگاه آن تا پایان درخواست
+async محدود به deadline اشغال می‌ماند. مشخصات payload، کنترل اندازه و عدم دنبال‌کردن
+redirect در مسیر حساب حفظ شده‌اند. پس از کار از context manager استفاده کنید.
+
 ## API سادهٔ async — نسخهٔ 0.2.1
 
 در متدهای عمومی مقصد با نام `chat_id` مشخص می‌شود. برای ارسال رسانه فقط
@@ -71,7 +103,7 @@ await client.send_album(
 با Python 3.10 یا جدیدتر و Git نصب‌شده، در محیط مجازی خود اجرا کنید:
 
 ```sh
-python -m pip install "git+https://github.com/Mehrab-dev/Fnc-Eitaa.git"
+python -m pip install "git+https://github.com/HamidrezaBakhshi8118/FNC-Eitaa.git"
 ```
 
 برای توسعه و تست تغییرات محلی، در ریشهٔ مخزن اجرا کنید:

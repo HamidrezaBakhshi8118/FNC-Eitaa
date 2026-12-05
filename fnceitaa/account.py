@@ -9,7 +9,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-import requests
+import httpx
 
 from .errors import (AccountRPCError, AccountStateError, AccountTransportError,
                      UnsupportedOperationError)
@@ -101,7 +101,7 @@ class AccountHTTPTransport:
 
     `token` is an Eitaa ACCOUNT token, never an Eitaayar token. A cancelled await
     cannot recall HTTP already transmitted; its slot stays occupied until the
-    worker exits. Treat interrupted writes as potentially uncertain.
+    async request exits. Treat interrupted writes as potentially uncertain.
     """
 
     def __init__(self, *, device_id: str, token: str = '', endpoint=DEFAULT_ENDPOINT,
@@ -129,7 +129,8 @@ class AccountHTTPTransport:
         if config['source_sha256'] != self.codec.schema.source_sha256:
             raise ValueError('Protocol schema and transport configuration do not match')
         self._blocked = frozenset(config['blocked_methods'])
-        self._timeout = (connect_timeout, read_timeout)
+        self._timeout = httpx.Timeout(connect=connect_timeout, read=read_timeout,
+                                      write=read_timeout, pool=connect_timeout)
         self._deadline = deadline
         self._lock = asyncio.Lock()
         self._last_request_id = 0
@@ -154,14 +155,18 @@ class AccountHTTPTransport:
             'layer': self.codec.schema.layer, 'flags': 128,
         })
 
-    def _post(self, payload):
-        started = time.monotonic()
-        maximum = self.codec.limits.max_payload_bytes
+    async def _post(self, payload):
         try:
-            with requests.post(self.endpoint, data=payload, stream=True,
-                               headers={'Content-Type': 'application/octet-stream',
-                                        'User-Agent': ACCOUNT_USER_AGENT},
-                               timeout=self._timeout, allow_redirects=False) as response:
+            return await asyncio.wait_for(self._read_response(payload), timeout=self._deadline)
+        except (httpx.HTTPError, asyncio.TimeoutError):
+            raise AccountTransportError('Account HTTP request failed; outcome may be uncertain') from None
+
+    async def _read_response(self, payload):
+        maximum = self.codec.limits.max_payload_bytes
+        async with httpx.AsyncClient(timeout=self._timeout, follow_redirects=False) as client:
+            async with client.stream('POST', self.endpoint, content=payload,
+                                     headers={'Content-Type': 'application/octet-stream',
+                                              'User-Agent': ACCOUNT_USER_AGENT}) as response:
                 if response.status_code != 200:
                     raise AccountTransportError('Account HTTP request failed', response.status_code)
                 length = response.headers.get('Content-Length')
@@ -173,19 +178,13 @@ class AccountHTTPTransport:
                     if not 0 <= declared <= maximum:
                         raise AccountTransportError('Account response exceeds size limit')
                 data = bytearray()
-                for chunk in response.iter_content(chunk_size=64 * 1024):
-                    if time.monotonic() - started > self._deadline:
-                        raise AccountTransportError('Account response exceeded elapsed-time limit')
+                async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
                     if len(data) + len(chunk) > maximum:
                         raise AccountTransportError('Account response exceeds size limit')
                     data.extend(chunk)
-                if time.monotonic() - started > self._deadline:
-                    raise AccountTransportError('Account response exceeded elapsed-time limit')
                 if not data:
                     raise AccountTransportError('Empty account response; outcome may be uncertain')
                 return bytes(data)
-        except requests.RequestException:
-            raise AccountTransportError('Account HTTP request failed; outcome may be uncertain') from None
 
     async def invoke(self, method, params=None) -> AccountReply:
         payload = self.encode_request(method, params)
@@ -194,9 +193,10 @@ class AccountHTTPTransport:
         request_id = max((time.time_ns() * (1 << 32) // 1_000_000_000) & ~3,
                          self._last_request_id + 4)
         self._last_request_id = request_id
-        # Shield the worker; cancellation must not free the slot while it is still sending.
+        # A caller cancellation cannot recall an already-transmitted request.
+        # Keep the slot occupied until the bounded async request has finished.
         try:
-            task = asyncio.create_task(asyncio.to_thread(self._post, payload))
+            task = asyncio.create_task(self._post(payload))
         except BaseException:
             self._lock.release()
             raise

@@ -23,14 +23,22 @@ class Client:
         self.router = router if router is not None else Router()
         self.is_running = False
         self._engine: Optional[Eitaa] = None
+        self._public_engine: Optional[Eitaa] = None
 
     async def connect(self):
-        self._engine = Eitaa(self.token) if self.token else None
+        if self.token and self._engine is None:
+            self._engine = Eitaa(self.token)
         return self
 
     async def disconnect(self):
         self.stop_polling()
-        self._engine = None
+        try:
+            if self._engine is not None:
+                await self._engine.aclose()
+            if self._public_engine is not None:
+                await self._public_engine.aclose()
+        finally:
+            self._engine = self._public_engine = None
 
     async def __aenter__(self):
         return await self.connect()
@@ -68,6 +76,13 @@ class Client:
             raise APIRequestError('Sending requires an Eitaayar token and await client.connect()')
         return self._engine
 
+    def _public_backend(self):
+        if self._engine is not None:
+            return self._engine
+        if self._public_engine is None:
+            self._public_engine = Eitaa()
+        return self._public_engine
+
     @staticmethod
     def _validate_reply_id(reply_to_msg_id: Optional[int]) -> None:
         if reply_to_msg_id is not None and (
@@ -80,7 +95,7 @@ class Client:
     @staticmethod
     async def _call(function, *args, **kwargs):
         try:
-            return await asyncio.to_thread(function, *args, **kwargs)
+            return await function(*args, **kwargs)
         except Exception as exc:
             # Request exceptions can contain token-bearing URLs.
             raise APIRequestError(f'Eitaa request failed ({type(exc).__name__})') from None
@@ -113,7 +128,7 @@ class Client:
 
     async def get_chat_info(self, chat_id: PeerLike) -> dict:
         resolved = self._public_peer(chat_id)
-        res = await self._call(Eitaa.get_info, resolved.username)
+        res = await self._call(self._public_backend().get_info, resolved.username)
         if not isinstance(res, dict) or not res or res.get('ok') is False:
             raise APIRequestError('No public chat information returned')
         return res
@@ -125,7 +140,7 @@ class Client:
         if isinstance(message_id, bool) or not isinstance(message_id, int) or message_id <= 0:
             raise ValueError('message_id must be a positive integer')
         resolved = self._public_peer(chat_id)
-        res = await self._call(Eitaa.get_message, resolved.username, message_id)
+        res = await self._call(self._public_backend().get_message, resolved.username, message_id)
         if res is None:
             return None
         if not isinstance(res, dict) or not res:
@@ -187,7 +202,7 @@ class Client:
                     if not self.is_running:
                         break
                     try:
-                        raw = await self._call(Eitaa.get_latest_messages, username)
+                        raw = await self._call(self._public_backend().get_latest_messages, username)
                         if not isinstance(raw, list):
                             raise APIRequestError('Invalid public history response')
                         messages = sorted((self._public_message(item, peer) for item in raw), key=lambda m: m.id)
