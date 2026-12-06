@@ -18,7 +18,7 @@ from .account_messages import AccountMessage, HistoryPage, correlate_sent, messa
 from .account_operations import (DeletedMessages, ForwardedMessage, correlate_delete,
                                  correlate_edit, correlate_forward, operation_random_ids,
                                  validate_ids, validate_text)
-from .errors import (AccountRPCError, AccountStateError, AuthenticationError,
+from .errors import (AccountRPCError, AccountStateError, AccountTransportError, AuthenticationError,
                      PasswordRequiredError, PeerResolveError, SessionError, SessionRevokedError,
                      SendMessageCancelledError, SendMessageUncertainError,
                      MessageOperationCancelledError, MessageOperationUncertainError,
@@ -33,6 +33,13 @@ from .session import AccountSession, SessionStore
 WEB_API_ID = 2496
 WEB_API_HASH = '8da85b0d5bfe62527e5b244c209159c3'
 REVOKED = {'INVALID_LOGIN', 'AUTH_KEY_UNREGISTERED', 'SESSION_REVOKED', 'SESSION_EXPIRED'}
+READ_RPC_METHODS = frozenset({
+    'users.getUsers', 'contacts.resolveUsername', 'messages.getDialogs',
+    'messages.getHistory', 'messages.getMessages', 'channels.getMessages',
+    'users.getFullUser', 'messages.getFullChat', 'channels.getFullChannel',
+    'channels.getParticipants', 'channels.getParticipant', 'updates.getState',
+    'updates.getDifference', 'updates.getChannelDifference',
+})
 
 
 def _digits(value):
@@ -490,10 +497,10 @@ class AccountClient:
     async def _get_me(self):
         try:
             try:
-                reply = await self._rpc_transport().invoke('users.getUsers', {'id': [{'_': 'inputUserSelf'}]})
+                reply = await self._invoke_read('users.getUsers', {'id': [{'_': 'inputUserSelf'}]})
             except AccountStateError:
                 await self._refresh_token()
-                reply = await self._rpc_transport().invoke('users.getUsers', {'id': [{'_': 'inputUserSelf'}]})
+                reply = await self._invoke_read('users.getUsers', {'id': [{'_': 'inputUserSelf'}]})
         except AccountRPCError as exc:
             if exc.rpc_type in REVOKED:
                 self._authorized = False
@@ -523,14 +530,26 @@ class AccountClient:
         if not self.is_authorized:
             raise AuthenticationError('Account is not authorized; log in locally first')
 
-    async def _read_rpc(self, method, params):
-        """Only read methods use one explicit token renewal on expiry signals."""
-        try:
+    async def _invoke_read(self, method, params):
+        """Retry only allowlisted reads; session expiry is handled by the caller."""
+        readonly = method in READ_RPC_METHODS or (
+            method == 'messages.getMessagesViews' and params.get('increment') is False)
+        for attempt in range(3):
             try:
                 return await self._rpc_transport().invoke(method, params)
+            except AccountTransportError as exc:
+                if not readonly or not exc.retryable or attempt == 2:
+                    raise
+                await asyncio.sleep(0.5 * 2**attempt)
+
+    async def _read_rpc(self, method, params):
+        """Read RPCs use bounded transient retries and one explicit token renewal."""
+        try:
+            try:
+                return await self._invoke_read(method, params)
             except AccountStateError:
                 await self._refresh_token()
-                return await self._rpc_transport().invoke(method, params)
+                return await self._invoke_read(method, params)
         except AccountRPCError as exc:
             if exc.rpc_type in REVOKED:
                 self._authorized = False
@@ -720,6 +739,33 @@ class AccountClient:
         self._cache_entities(value['users'] + value['chats'])
         return value['messages']
 
+    async def _with_message_views(self, peer, messages):
+        """Refresh broadcast post counts; history can contain placeholder views."""
+        if peer.kind != PeerKind.CHANNEL or peer.is_megagroup:
+            return messages
+        posts = [message for message in messages if not message.is_service]
+        if not posts:
+            return messages
+        value = (await self._read_rpc('messages.getMessagesViews', {
+            'peer': peer.to_input_peer(), 'id': [message.id for message in posts],
+            'increment': False,
+        })).result
+        if not isinstance(value, dict) or value.get('_') != 'messages.messageViews':
+            raise TLCodecError('Unexpected message views response')
+        values = value.get('views')
+        if not isinstance(values, list) or len(values) != len(posts):
+            raise TLCodecError('Message view counts do not match requested messages')
+        counts = {}
+        for message, item in zip(posts, values):
+            if not isinstance(item, dict) or item.get('_') != 'messageViews':
+                raise TLCodecError('Invalid message views entry')
+            views = item.get('views')
+            if views is not None and (type(views) is not int or not 0 <= views < 2**31):
+                raise TLCodecError('Invalid message view count')
+            counts[message.id] = views
+        return [replace(message, views=counts[message.id]) if message.id in counts else message
+                for message in messages]
+
     async def get_message(self, chat_id: str | int | AccountPeer, message_id: int) -> AccountMessage | None:
         """Read one message. Empty/deleted or another peer's message returns None."""
         if type(message_id) is not int or not 0 < message_id < 2**31:
@@ -748,7 +794,10 @@ class AccountClient:
             # Never expose a different conversation just because its ID matched.
             if peer_key(value.get('peer_id')) != resolved.key:
                 return None
-            return parse_message(value, resolved, self._peers)
+            parsed = parse_message(value, resolved, self._peers)
+            if parsed is None:
+                return None
+            return (await self._with_message_views(resolved, [parsed]))[0]
 
     async def get_history_page(self, chat_id: str | int | AccountPeer, *, limit: int = 100,
                                offset_id: int = 0) -> HistoryPage:
@@ -782,7 +831,8 @@ class AccountClient:
             next_offset = min(ids) if ids and value['_'] != 'messages.messages' else None
             if next_offset == 1:
                 next_offset = None
-            ordered = tuple(messages[key] for key in sorted(messages, reverse=True))
+            ordered = [messages[key] for key in sorted(messages, reverse=True)]
+            ordered = tuple(await self._with_message_views(resolved, ordered))
             return HistoryPage(resolved, ordered, count, next_offset)
 
     async def iter_history(self, chat_id: str | int | AccountPeer, *, limit: int | None = None,

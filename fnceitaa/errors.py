@@ -29,8 +29,9 @@ class UnsupportedOperationError(FncEitaaError):
 class AccountTransportError(APIRequestError):
     """HTTP failed. A transmitted operation may have an uncertain outcome."""
 
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, *, retryable=False):
         self.status = status
+        self.retryable = retryable
         super().__init__(message)
 
 

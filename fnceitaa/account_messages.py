@@ -24,6 +24,7 @@ class AccountMessage:
     random_id: int | None = field(default=None, repr=False)
     media: AccountMediaInfo | None = field(default=None, repr=False)
     grouped_id: int | None = None
+    views: int | None = None
 
 
 @dataclass(frozen=True)
@@ -57,10 +58,13 @@ def parse_message(value, peer, peers) -> AccountMessage | None:
     grouped = value.get('grouped_id')
     if grouped is not None and (type(grouped) is not int or not -2**63 <= grouped < 2**63 or grouped == 0):
         raise TLCodecError('Invalid media group identity')
+    views = value.get('views')
+    if views is not None and (type(views) is not int or not 0 <= views < 2**31):
+        raise TLCodecError('Invalid message view count')
     return AccountMessage(value['id'], peer, date, text,
                           bool(value.get('pFlags', {}).get('out')), reply_id,
                           sender, value['_'] == 'messageService', 'media' in value,
-                          media=parse_media(value.get('media')), grouped_id=grouped)
+                          media=parse_media(value.get('media')), grouped_id=grouped, views=views)
 
 
 def correlate_sent(value, peer, random_id, text, reply_to_msg_id, peers) -> AccountMessage:

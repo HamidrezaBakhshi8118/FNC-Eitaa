@@ -158,8 +158,12 @@ class AccountHTTPTransport:
     async def _post(self, payload):
         try:
             return await asyncio.wait_for(self._read_response(payload), timeout=self._deadline)
-        except (httpx.HTTPError, asyncio.TimeoutError):
-            raise AccountTransportError('Account HTTP request failed; outcome may be uncertain') from None
+        except (httpx.HTTPError, asyncio.TimeoutError) as exc:
+            retryable = isinstance(exc, (httpx.NetworkError, httpx.TimeoutException,
+                                         httpx.RemoteProtocolError, asyncio.TimeoutError))
+            raise AccountTransportError(
+                f'Account HTTP request failed ({type(exc).__name__}); outcome may be uncertain',
+                retryable=retryable) from None
 
     async def _read_response(self, payload):
         maximum = self.codec.limits.max_payload_bytes
@@ -168,7 +172,8 @@ class AccountHTTPTransport:
                                      headers={'Content-Type': 'application/octet-stream',
                                               'User-Agent': ACCOUNT_USER_AGENT}) as response:
                 if response.status_code != 200:
-                    raise AccountTransportError('Account HTTP request failed', response.status_code)
+                    raise AccountTransportError('Account HTTP request failed', response.status_code,
+                                                retryable=response.status_code in (408, 500, 502, 503, 504))
                 length = response.headers.get('Content-Length')
                 if length is not None:
                     try:
