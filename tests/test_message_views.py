@@ -188,3 +188,94 @@ def test_failed_view_request_does_not_return_placeholder_one(tmp_path):
                                             ConnectionError('offline test failure')])
     with pytest.raises(ConnectionError):
         asyncio.run(client.load_history(chat_id='@test', limit=1))
+
+
+@pytest.fixture
+def delayed_view_wait(monkeypatch):
+    wait = AsyncMock()
+    monkeypatch.setattr('fnceitaa.account_client.asyncio.sleep', wait)
+    return wait
+
+
+def test_delayed_counts_refresh_only_remaining_ones(tmp_path, delayed_view_wait):
+    client = reader(tmp_path)
+    client._read_rpc = AsyncMock(side_effect=[
+        response(*(message(identifier, views=1) for identifier in (10, 9, 8, 7, 6)), count=5),
+        view_response(1, 1200, 0, None, 1), view_response(687, 1), view_response(686),
+    ])
+    result = asyncio.run(client.load_history('@test', limit=5))
+    assert [(item.id, item.views) for item in result] == [
+        (10, 687), (9, 1200), (8, 0), (7, None), (6, 686)]
+    calls = client._read_rpc.await_args_list[1:]
+    assert [call.args[1]['id'] for call in calls] == [[10, 9, 8, 7, 6], [10, 6], [6]]
+    assert all(call.args[0] == 'messages.getMessagesViews' and
+               call.args[1]['increment'] is False for call in calls)
+    assert [call.args for call in delayed_view_wait.await_args_list] == [(1.0,), (2.0,)]
+
+
+@pytest.mark.parametrize('method', ['load_history', 'get_history', 'get_history_page',
+                                  'iter_history', 'get_message'])
+def test_delayed_view_count_settles_on_all_message_reads(tmp_path, delayed_view_wait, method):
+    client = reader(tmp_path)
+    client._read_rpc = AsyncMock(side_effect=[
+        response(message(views=1)), view_response(1), view_response(687)])
+
+    async def scenario():
+        if method == 'get_message':
+            return await client.get_message('@test', 10)
+        if method == 'iter_history':
+            return [item async for item in client.iter_history('@test', limit=1)][0]
+        result = await getattr(client, method)('@test', limit=1)
+        return result.messages[0] if method == 'get_history_page' else result[0]
+
+    result = asyncio.run(scenario())
+    assert result.views == 687 and result.id == 10 and result.date == TARGET
+    delayed_view_wait.assert_awaited_once_with(1.0)
+    assert client._read_rpc.await_count == 3
+
+
+def test_genuine_one_is_preserved_after_bounded_readonly_refresh(tmp_path, delayed_view_wait):
+    client = reader(tmp_path)
+    client._read_rpc = AsyncMock(side_effect=[
+        response(message(views=1)), view_response(1), view_response(1), view_response(1)])
+    result = asyncio.run(client.load_history('@test', limit=1))
+    assert result[0].views == 1
+    assert client._read_rpc.await_count == 4
+    assert [call.args for call in delayed_view_wait.await_args_list] == [(1.0,), (2.0,)]
+    assert all(call.args[1]['increment'] is False
+               for call in client._read_rpc.await_args_list[1:])
+
+
+@pytest.mark.parametrize('views', [0, None])
+def test_followup_can_resolve_a_placeholder_to_zero_or_unavailable(tmp_path, delayed_view_wait, views):
+    client = reader(tmp_path)
+    client._read_rpc = AsyncMock(side_effect=[
+        response(message(views=1)), view_response(1), view_response(views)])
+    result = asyncio.run(client.load_history('@test', limit=1))
+    assert result[0].views == views
+    delayed_view_wait.assert_awaited_once_with(1.0)
+
+
+def test_cancelled_view_refresh_stops_without_another_request(tmp_path, delayed_view_wait):
+    client = reader(tmp_path)
+    client._read_rpc = AsyncMock(side_effect=[response(message(views=1)), view_response(1)])
+    delayed_view_wait.side_effect = asyncio.CancelledError()
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(client.load_history('@test', limit=1))
+    assert client._read_rpc.await_count == 2
+
+
+def test_failed_followup_does_not_silently_return_stale_one(tmp_path, delayed_view_wait):
+    client = reader(tmp_path)
+    client._read_rpc = AsyncMock(side_effect=[
+        response(message(views=1)), view_response(1), ConnectionError('offline test failure')])
+    with pytest.raises(ConnectionError):
+        asyncio.run(client.load_history('@test', limit=1))
+
+
+def test_invalid_followup_is_validated_like_the_initial_response(tmp_path, delayed_view_wait):
+    client = reader(tmp_path)
+    client._read_rpc = AsyncMock(side_effect=[
+        response(message(views=1)), view_response(1), view_response()])
+    with pytest.raises(TLCodecError):
+        asyncio.run(client.load_history('@test', limit=1))

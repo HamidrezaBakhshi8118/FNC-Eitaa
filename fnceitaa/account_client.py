@@ -740,29 +740,40 @@ class AccountClient:
         return value['messages']
 
     async def _with_message_views(self, peer, messages):
-        """Refresh broadcast post counts; history can contain placeholder views."""
+        """Refresh broadcast counts, briefly rechecking replies that still report 1.
+
+        Follow-up reads never increment views. A genuine 1 remains 1 after the
+        two bounded refreshes; zero and unavailable counts are preserved.
+        """
         if peer.kind != PeerKind.CHANNEL or peer.is_megagroup:
             return messages
         posts = [message for message in messages if not message.is_service]
         if not posts:
             return messages
-        value = (await self._read_rpc('messages.getMessagesViews', {
-            'peer': peer.to_input_peer(), 'id': [message.id for message in posts],
-            'increment': False,
-        })).result
-        if not isinstance(value, dict) or value.get('_') != 'messages.messageViews':
-            raise TLCodecError('Unexpected message views response')
-        values = value.get('views')
-        if not isinstance(values, list) or len(values) != len(posts):
-            raise TLCodecError('Message view counts do not match requested messages')
         counts = {}
-        for message, item in zip(posts, values):
-            if not isinstance(item, dict) or item.get('_') != 'messageViews':
-                raise TLCodecError('Invalid message views entry')
-            views = item.get('views')
-            if views is not None and (type(views) is not int or not 0 <= views < 2**31):
-                raise TLCodecError('Invalid message view count')
-            counts[message.id] = views
+        pending = posts
+        for attempt in range(3):
+            if attempt:
+                await asyncio.sleep(float(attempt))
+            value = (await self._read_rpc('messages.getMessagesViews', {
+                'peer': peer.to_input_peer(), 'id': [message.id for message in pending],
+                'increment': False,
+            })).result
+            if not isinstance(value, dict) or value.get('_') != 'messages.messageViews':
+                raise TLCodecError('Unexpected message views response')
+            values = value.get('views')
+            if not isinstance(values, list) or len(values) != len(pending):
+                raise TLCodecError('Message view counts do not match requested messages')
+            for message, item in zip(pending, values):
+                if not isinstance(item, dict) or item.get('_') != 'messageViews':
+                    raise TLCodecError('Invalid message views entry')
+                views = item.get('views')
+                if views is not None and (type(views) is not int or not 0 <= views < 2**31):
+                    raise TLCodecError('Invalid message view count')
+                counts[message.id] = views
+            pending = [message for message in pending if counts[message.id] == 1]
+            if not pending:
+                break
         return [replace(message, views=counts[message.id]) if message.id in counts else message
                 for message in messages]
 
