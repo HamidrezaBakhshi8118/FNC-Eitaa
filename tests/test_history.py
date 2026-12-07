@@ -21,7 +21,7 @@ def reader(*pages):
     client.resolve_peer = AsyncMock(return_value=PEER)
     client._current_session = lambda: type('Session', (), {'user_id': 7})()
     client._message_owner = lambda owner: None
-    client.get_history_page = AsyncMock(side_effect=pages)
+    client._history_page = AsyncMock(side_effect=pages)
     return client
 
 
@@ -39,7 +39,7 @@ def test_latest_without_date_uses_pagination_until_limit():
     client = reader(page([message(10), message(9)], 9), page([message(8), message(7)], 7))
     result = asyncio.run(client.load_history('@test', limit=3))
     assert [m.id for m in result] == [10, 9, 8]
-    assert client.get_history_page.await_args_list[1].kwargs['offset_id'] == 9
+    assert client._history_page.await_args_list[1].kwargs['offset_id'] == 9
 
 
 @pytest.mark.parametrize('offset', [TARGET, TARGET * 1000, TARGET + 0.5,
@@ -53,7 +53,7 @@ def test_date_filters_local_messages_across_pages_without_limiting_scan(offset):
     result = asyncio.run(client.load_history('@test', offset_date=offset, limit=3))
     assert [m.id for m in result] == [10, 9, 8]
     assert all(isinstance(m, AccountMessage) for m in result)
-    assert client.get_history_page.await_count == 3
+    assert client._history_page.await_count == 3
 
 
 def test_date_zero_is_not_ignored_and_short_history_returns_available_only():
@@ -67,7 +67,8 @@ def test_initial_cursor_and_page_size_are_forwarded():
     client = reader(page([message(10)]))
     result = asyncio.run(client.load_history('@test', offset_id=12, page_size=5, limit=1))
     assert result[0].id == 10
-    assert client.get_history_page.await_args.kwargs == {'limit': 5, 'offset_id': 12}
+    assert client._history_page.await_args.kwargs == {
+        'limit': 5, 'offset_id': 12, 'refresh_views': False}
 
 
 @pytest.mark.parametrize('kwargs', [
@@ -79,7 +80,7 @@ def test_invalid_arguments_fail_before_network_io(kwargs):
     client = reader()
     with pytest.raises(ValueError):
         asyncio.run(client.load_history('@test', **kwargs))
-    client.get_history_page.assert_not_awaited()
+    client._history_page.assert_not_awaited()
 
 
 def test_zero_limit_does_not_resolve_or_read():

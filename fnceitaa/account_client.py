@@ -3,6 +3,7 @@ import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 import hashlib
+import math
 import re
 import secrets
 import time
@@ -94,13 +95,19 @@ class AccountClient:
     """
 
     def __init__(self, session_path='account.eitaa', *, api_id=WEB_API_ID,
-                 api_hash=WEB_API_HASH, endpoint=DEFAULT_ENDPOINT, auto_login=True):
+                 api_hash=WEB_API_HASH, endpoint=DEFAULT_ENDPOINT, auto_login=True,
+                 views_retry_delays=(2.0, 4.0, 8.0, 16.0)):
         if type(auto_login) is not bool:
             raise ValueError('auto_login must be a bool')
         if type(api_id) is not int or not 0 < api_id < 2**31:
             raise ValueError('api_id must be a positive signed 32-bit integer')
         if not isinstance(api_hash, str) or not re.fullmatch(r'[a-fA-F0-9]{32}', api_hash):
             raise ValueError('api_hash must contain 32 hexadecimal characters')
+        if (not isinstance(views_retry_delays, (tuple, list))
+                or any(isinstance(delay, bool) or not isinstance(delay, (int, float))
+                       or not math.isfinite(delay) or not 0 <= delay <= 60
+                       for delay in views_retry_delays)):
+            raise ValueError('views_retry_delays must be a sequence of finite delays from 0 to 60 seconds')
         # Validate endpoint now, even before opening a session or sending anything.
         AccountHTTPTransport(device_id='validation', endpoint=endpoint)
         self._store = SessionStore(session_path)
@@ -114,6 +121,7 @@ class AccountClient:
         self._authorized = False
         self._uncertain = False
         self._auto_login = auto_login
+        self._views_retry_delays = tuple(views_retry_delays)
         self._start_lock = asyncio.Lock()
         self._expected_login_user: int | None = None
         self._lock = asyncio.Lock()
@@ -740,41 +748,55 @@ class AccountClient:
         return value['messages']
 
     async def _with_message_views(self, peer, messages):
-        """Refresh broadcast counts, briefly rechecking replies that still report 1.
+        """Refresh selected 1/missing broadcast counts without registering views.
 
-        Follow-up reads never increment views. A genuine 1 remains 1 after the
-        two bounded refreshes; zero and unavailable counts are preserved.
+        A cold batched response may contain temporary ones. Recheck unresolved
+        posts individually after the configured delays; never refetch settled
+        counts. The wire protocol has no ready flag: retain a final 1/None and
+        mark views_uncertain rather than claiming that a stable 1 is confirmed.
         """
         if peer.kind != PeerKind.CHANNEL or peer.is_megagroup:
             return messages
-        posts = [message for message in messages if not message.is_service]
-        if not posts:
+        pending = [message for message in messages if not message.is_service
+                   and (message.views is None or message.views == 1)]
+        if not pending:
             return messages
         counts = {}
-        pending = posts
-        for attempt in range(3):
+        for attempt in range(len(self._views_retry_delays) + 1):
             if attempt:
-                await asyncio.sleep(float(attempt))
-            value = (await self._read_rpc('messages.getMessagesViews', {
-                'peer': peer.to_input_peer(), 'id': [message.id for message in pending],
-                'increment': False,
-            })).result
-            if not isinstance(value, dict) or value.get('_') != 'messages.messageViews':
-                raise TLCodecError('Unexpected message views response')
-            values = value.get('views')
-            if not isinstance(values, list) or len(values) != len(pending):
-                raise TLCodecError('Message view counts do not match requested messages')
-            for message, item in zip(pending, values):
-                if not isinstance(item, dict) or item.get('_') != 'messageViews':
-                    raise TLCodecError('Invalid message views entry')
-                views = item.get('views')
-                if views is not None and (type(views) is not int or not 0 <= views < 2**31):
-                    raise TLCodecError('Invalid message view count')
-                counts[message.id] = views
-            pending = [message for message in pending if counts[message.id] == 1]
+                await asyncio.sleep(self._views_retry_delays[attempt - 1])
+            # The live endpoint only populates the first 30 entries; later
+            # positions can report 1 even for already-loaded, high-view posts.
+            batch_size = 30 if attempt == 0 else 1
+            for start in range(0, len(pending), batch_size):
+                batch = pending[start:start + batch_size]
+                value = (await self._read_rpc('messages.getMessagesViews', {
+                    'peer': peer.to_input_peer(), 'id': [message.id for message in batch],
+                    'increment': False,
+                })).result
+                if not isinstance(value, dict) or value.get('_') != 'messages.messageViews':
+                    raise TLCodecError('Unexpected message views response')
+                values = value.get('views')
+                if not isinstance(values, list) or len(values) != len(batch):
+                    raise TLCodecError('Message view counts do not match requested messages')
+                for message, item in zip(batch, values):
+                    if not isinstance(item, dict) or item.get('_') != 'messageViews':
+                        raise TLCodecError('Invalid message views entry')
+                    views = item.get('views')
+                    if views is not None and (type(views) is not int or not 0 <= views < 2**31):
+                        raise TLCodecError('Invalid message view count')
+                    # Missing optional data must not erase a reported count.
+                    # Counts other than one (including zero) settle and are
+                    # removed from pending below, so they cannot regress.
+                    if views is not None or message.id not in counts:
+                        counts[message.id] = views
+            pending = [message for message in pending
+                       if counts[message.id] is None or counts[message.id] == 1]
             if not pending:
                 break
-        return [replace(message, views=counts[message.id]) if message.id in counts else message
+        return [replace(message, views=counts[message.id],
+                        views_uncertain=counts[message.id] in (None, 1))
+                if message.id in counts else message
                 for message in messages]
 
     async def get_message(self, chat_id: str | int | AccountPeer, message_id: int) -> AccountMessage | None:
@@ -813,6 +835,10 @@ class AccountClient:
     async def get_history_page(self, chat_id: str | int | AccountPeer, *, limit: int = 100,
                                offset_id: int = 0) -> HistoryPage:
         """Read newest first, strictly before offset_id (zero starts at newest)."""
+        return await self._history_page(chat_id, limit=limit, offset_id=offset_id,
+                                        refresh_views=True)
+
+    async def _history_page(self, chat_id, *, limit, offset_id, refresh_views):
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError('History page limit must be between 1 and 100')
         if type(offset_id) is not int or not 0 <= offset_id < 2**31:
@@ -843,12 +869,18 @@ class AccountClient:
             if next_offset == 1:
                 next_offset = None
             ordered = [messages[key] for key in sorted(messages, reverse=True)]
-            ordered = tuple(await self._with_message_views(resolved, ordered))
-            return HistoryPage(resolved, ordered, count, next_offset)
+            if refresh_views:
+                ordered = await self._with_message_views(resolved, ordered)
+            return HistoryPage(resolved, tuple(ordered), count, next_offset)
 
     async def iter_history(self, chat_id: str | int | AccountPeer, *, limit: int | None = None,
                            page_size: int = 100, offset_id: int = 0):
         """Yield newest first; fetch pages lazily and never mark messages read."""
+        async for message in self._iter_history(chat_id, limit=limit, page_size=page_size,
+                                                offset_id=offset_id, refresh_views=True):
+            yield message
+
+    async def _iter_history(self, chat_id, *, limit, page_size, offset_id, refresh_views):
         if limit is not None and (type(limit) is not int or limit < 0):
             raise ValueError('History limit must be a nonnegative integer or None')
         if type(page_size) is not int or not 1 <= page_size <= 100:
@@ -863,7 +895,11 @@ class AccountClient:
         while limit is None or yielded < limit:
             self._message_owner(owner)
             size = page_size if limit is None else min(page_size, limit - yielded)
-            page = await self.get_history_page(resolved, limit=size, offset_id=offset_id)
+            if refresh_views:
+                page = await self.get_history_page(resolved, limit=size, offset_id=offset_id)
+            else:
+                page = await self._history_page(resolved, limit=size, offset_id=offset_id,
+                                                refresh_views=False)
             for message in page.messages:
                 yield message
                 yielded += 1
@@ -889,6 +925,8 @@ class AccountClient:
         Dates accept datetime, Unix seconds, or milliseconds (>= 10**11).
         Naive datetime means UTC. limit bounds results, not messages scanned;
         fewer results mean the available history ended. No messages are marked read.
+        Only selected results have their view counts refreshed. Unresolved 1/None
+        counts retain their value with views_uncertain=True after bounded retries.
         """
         target = history_timestamp(offset_date)
         if type(limit) is not int or limit < 0:
@@ -899,9 +937,10 @@ class AccountClient:
             raise ValueError('Invalid history offset_id')
         if limit == 0:
             return []
+        owner = self._current_session().user_id
         messages: list[AccountMessage] = []
-        async for message in self.iter_history(chat_id, limit=None, page_size=page_size,
-                                                offset_id=offset_id):
+        async for message in self._iter_history(chat_id, limit=None, page_size=page_size,
+                                                offset_id=offset_id, refresh_views=False):
             if target is not None:
                 if message.date is None:
                     raise TLCodecError('History message has no date for time filtering')
@@ -910,7 +949,11 @@ class AccountClient:
             messages.append(message)
             if len(messages) == limit:
                 break
-        return messages
+        if not messages:
+            return messages
+        async with self._lock:
+            self._message_owner(owner)
+            return await self._with_message_views(messages[0].peer, messages)
 
     history = load_history
 

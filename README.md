@@ -31,6 +31,23 @@ At the end of the history, fewer than `limit` messages may be returned.
 The existing `get_history`, `iter_history`, and `get_history_page` methods are
 also preserved.
 
+Broadcast `AccountMessage.views` counts of `1` or `None` are refreshed using the
+native `messages.getMessagesViews` RPC with `increment=False`. `load_history`
+selects the requested posts first, so skipped pages do not trigger view requests.
+View batches contain at most 30 IDs: the live endpoint can return placeholder ones
+for positions after the first 30 even when those counters are already available.
+Only unresolved posts are rechecked individually after 2, 4, 8 and 16 seconds;
+resolved counts stop immediately. These waits are asynchronous and exclude RPC
+execution time. Customize them with
+`AccountClient("account.eitaa", views_retry_delays=(2, 4, 8, 16))`, or use `()`
+for one immediate refresh without follow-up requests.
+
+Eitaa exposes no counter-ready flag. A count that remains `1` may be genuine or
+still loading; it is preserved as `1` with `message.views_uncertain == True`.
+Missing data remains `None` with the same flag. A resolved count (including zero)
+has `views_uncertain == False`. Do not treat repeated ones as proof of readiness
+when calculating statistics; inspect this flag if confirmed counts are required.
+
 Cancelling an account request does not replay an in-flight send; its slot remains
 occupied until the async request finishes within its deadline. Payload format,
 size checks, and disabled redirects are preserved for account requests.

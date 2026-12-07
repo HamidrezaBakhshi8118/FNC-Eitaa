@@ -3,6 +3,7 @@ from dataclasses import dataclass, field, replace
 
 from .account_peers import AccountPeer, peer_key
 from .account_files import AccountMediaInfo, parse_media
+from .enums import PeerKind
 from .protocol import TLCodecError
 
 
@@ -25,6 +26,8 @@ class AccountMessage:
     media: AccountMediaInfo | None = field(default=None, repr=False)
     grouped_id: int | None = None
     views: int | None = None
+    # A reported 1 can be genuine or a cold counter; the RPC has no ready flag.
+    views_uncertain: bool = field(default=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,9 @@ def parse_message(value, peer, peers) -> AccountMessage | None:
     return AccountMessage(value['id'], peer, date, text,
                           bool(value.get('pFlags', {}).get('out')), reply_id,
                           sender, value['_'] == 'messageService', 'media' in value,
-                          media=parse_media(value.get('media')), grouped_id=grouped, views=views)
+                          media=parse_media(value.get('media')), grouped_id=grouped, views=views,
+                          views_uncertain=(peer.kind == PeerKind.CHANNEL and not peer.is_megagroup
+                                           and value['_'] == 'message' and views in (None, 1)))
 
 
 def correlate_sent(value, peer, random_id, text, reply_to_msg_id, peers) -> AccountMessage:
